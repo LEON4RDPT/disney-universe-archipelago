@@ -1,0 +1,180 @@
+# Disney Universe — mod Archipelago (PC)
+
+🇬🇧 [English version](README.md)
+
+Mod open source que liga o **Disney Universe** (PC, 2011 / relançamento Steam 2024) ao
+[Archipelago](https://archipelago.gg), o randomizer multi-jogo, e corrige alguns problemas do jogo
+em PCs modernos.
+
+> **Estado: beta.** Jogável com Archipelago (checks saem, itens entram). É um protótipo em Python
+> que controla o jogo por fora; a versão final será uma DLL que se põe na pasta do jogo
+> (sem Python) — ver [Roadmap](#roadmap).
+
+> **Projeto de fãs, não oficial.** Sem ligação à Disney, à Eurocom nem ao projeto Archipelago.
+> Não inclui ficheiros do jogo — precisas da tua própria cópia.
+
+---
+
+## O que faz
+
+**Correções**
+- Acaba com o **crash ao arrancar em PCs com 16+ threads** (a tabela de threads do motor enche).
+- **Modo janela** (1280×720, com borda) e o jogo **continua a correr sem foco**.
+
+**Archipelago**
+- **441 checks** enviados sozinhos: níveis concluídos (1.ª/2.ª vez), cenários concluídos, todos
+  os colecionáveis (Ship in a Bottle, Drink Me Bottle, Grub, Fuzzy Dice, Gem, Combo Meal) e os
+  3 level-ups de cada um dos 45 costumes.
+- **Itens recebidos** no jogo: os 6 mundos (progressão, sem gastar moedas), costumes passam a
+  poder ser comprados na loja e pacotes de moedas entram na carteira.
+- **APWorld** (`apworld/disneyuniverse`, 441 locations, 59 itens, opção `goal`) e **ponte**
+  (`ap/bridge.py`) que fala com o servidor.
+- **Avisos no jogo:** um overlay pequeno no canto da janela mostra os checks e itens recebidos
+  durante 15 s cada; para avisos importantes usa-se a **caixa de diálogo nativa do próprio jogo**
+  (pausa o jogo até carregares OK).
+
+**Consola de debug** — eventos em tempo real (mortes, kills, moedas, colecionáveis, challenges,
+nível concluído) e comandos para desbloquear mundos/costumes, ver preços, etc.
+
+---
+
+## Versões do jogo suportadas
+
+O mod verifica o timestamp PE do `DisneyUPC.exe` e recusa versões desconhecidas (endereços
+errados crashariam o jogo). Os endereços estão em [`client/builds.py`](client/builds.py).
+
+| Versão | Timestamp PE | Tamanho | Estado |
+|---|---|---|---|
+| **2024 Steam** (SteamStub) | `0x65F3ACCA` | 9 121 496 B | ✅ **versão de referência** — tudo é feito e testado nela |
+| 2011 retail | `0x4E84AA53` | 12 240 896 B | ⚠️ antiga: só correção do crash, modo janela e log de eventos |
+
+Na versão Steam, a Steam tem de estar aberta e com sessão iniciada. O launcher arranca o jogo sem
+debugger, neutraliza o anti-debug do SteamStub (`ThreadHideFromDebugger`), espera pelo entry
+point original e só então se liga.
+
+---
+
+## Instalação
+
+1. **Requisitos:** Windows 10/11, o jogo (de preferência a versão Steam) e
+   [Python 3.10+](https://www.python.org/downloads/) com *"Add python.exe to PATH"* marcado.
+2. **Dependências** — na pasta do mod:
+   ```bat
+   pip install -r requirements.txt
+   ```
+3. **APWorld do Archipelago** — comprime a pasta `apworld/disneyuniverse` como
+   `disneyuniverse.apworld` (ou descarrega-o na página de Releases), põe-no na pasta
+   `custom_worlds` do Archipelago, cria o YAML do jogador (exemplo em
+   [`ap/yamls/example.yaml`](ap/yamls/example.yaml)) e gera/aloja a seed como de costume
+   (Archipelago 0.6.x).
+4. **Servidor** — copia `runs/server.example.txt` para **`runs/server.txt`** (os launchers fazem-no
+   sozinhos no 1.º arranque e abrem-no no Bloco de Notas) e preenche:
+   ```ini
+   ip=127.0.0.1
+   port=38281
+   slot=OTeuSlot
+   password=
+   game_dir=          # vazio = pasta Steam por defeito
+   ```
+5. **Jogar** — duplo clique num dos launchers da pasta **`runs/`**. Todos arrancam a ponte do
+   Archipelago (em segundo plano, na mesma consola) e o jogo; ao fechar o jogo a ponte fecha.
+
+   | Launcher | Janela | Consola |
+   |---|---|---|
+   | `windowed_all_logs.bat` | janela 1280×720 | todos os eventos (mortes, moedas, debug…) |
+   | `windowed_archipelago_logs.bat` | janela 1280×720 | só linhas `[CHECK]` / `[AP]` |
+   | `fullscreen_all_logs.bat` | ecrã inteiro do jogo | todos os eventos |
+   | `fullscreen_archipelago_logs.bat` | ecrã inteiro do jogo | só linhas `[CHECK]` / `[AP]` |
+
+   O log completo fica sempre em `client/events.log`. O overlay do canto é garantido nos
+   launchers **em janela**; em ecrã inteiro exclusivo o Windows pode desenhar o jogo por cima.
+   Abre sempre o jogo por um launcher: fechar a consola fecha o jogo.
+
+O mod e a ponte comunicam por ficheiros JSON em `data/` (criada no 1.º arranque):
+`checks.json` / `collectables.json` (checks → servidor) e `inbox.json` (itens → jogo).
+
+---
+
+## Comandos da consola
+
+| Comando | O que faz |
+|---|---|
+| `desbloquear <mundo\|costume\|0xid>` / `bloquear ...` | abre/fecha um mundo (`piratas`, `alice`, `lionking`, `monsters`, `aladdin`, `walle`) ou costume — fica em `data/save.json` |
+| `estados` | estado dos mundos |
+| `costumes` | lista os 45 costumes: id, preço, estado |
+| `preco <id>` / `preco_mundo [n]` | preço de um item / define o preço dos mundos |
+| `dinheiro [n]` | **só testes** — dá moedas (por defeito +10000) |
+| `ola` | **teste** — mostra a caixa de diálogo nativa do jogo |
+| `aviso [check\|item\|warn] <texto>` | **teste** — mostra uma mensagem no overlay do canto |
+| `ajuda` | lista de comandos |
+
+---
+
+## Como funciona (resumo)
+
+O mod é um **debugger WOW64 minúsculo em Python** (`client/dudbg.py`) que arranca o jogo (32-bit)
+e o altera em memória — nenhum ficheiro do jogo é modificado no disco.
+
+- **Crash:** `GetProcessAffinityMask` é falsificado (4 núcleos) só para chamadas do código do jogo.
+- **Janela:** `D3DPRESENT_PARAMETERS` alterado em `IDirect3D9::CreateDevice` / `Reset`.
+- **Eventos:** todos os `GameEvent_*` do motor passam por uma função de post/send; um breakpoint
+  lá alimenta o log e a deteção de checks.
+- **Agir dentro do jogo** (desbloqueios, moedas, diálogos) usa *code caves*: num breakpoint a
+  thread é desviada para uma rotina injetada que chama as funções do próprio jogo e depois volta.
+
+Detalhes: [docs/OVERVIEW.md](docs/OVERVIEW.md) (inglês) e as notas detalhadas em `docs/`
+([COMO_FOI_FEITO.md](docs/COMO_FOI_FEITO.md), [CHECKS.md](docs/CHECKS.md),
+[COSTUMES.md](docs/COSTUMES.md), [DESBLOQUEIO_MUNDOS.md](docs/DESBLOQUEIO_MUNDOS.md),
+[SAVEFILE.md](docs/SAVEFILE.md)) e [NOTES.md](NOTES.md).
+
+---
+
+## Problemas comuns
+
+| Sintoma | Causa / solução |
+|---|---|
+| `'python' não é reconhecido` | Python não está no PATH. Reinstala marcando "Add python.exe to PATH". |
+| `ModuleNotFoundError: No module named 'pefile'` | Falta `pip install -r requirements.txt`. |
+| `DisneyUPC.exe not found in ...` | O jogo está noutra pasta → preenche `game_dir` em `runs/server.txt`. |
+| `Unsupported DisneyUPC.exe build` | Versão do jogo não suportada → ver tabela acima. |
+| O jogo fecha logo ao abrir pelo atalho normal | É o bug original dos 16+ núcleos. Abre por um launcher de `runs/`. |
+| A 1.ª morte só aparece no respawn | Normal: o mod só sabe qual é a tua personagem depois de matares um inimigo ou morreres uma vez. |
+
+---
+
+## Ferramentas usadas
+
+- **Python 3** com `pefile`, `capstone` e `websockets`
+- **IDA Pro 9** com o decompilador Hex-Rays e o [ida-pro-mcp](https://github.com/mrexodia/ida-pro-mcp)
+  (controlar o IDA a partir de um assistente de IA)
+- **Claude Code** (engenharia reversa e código assistidos por IA)
+- O **RTTI MSVC** do jogo (nomes das classes) e a build sem otimizações (frame pointers em todo o
+  lado), que facilitaram muito a análise
+- **Archipelago 0.6.9** (desenvolvimento e testes do APWorld)
+
+---
+
+## Roadmap
+
+- ✅ Correção do arranque, modo janela, correr sem foco
+- ✅ Deteção de eventos, desbloqueio de mundos/costumes, save persistente do mod
+- ✅ Checks do Archipelago, APWorld, ponte, itens recebidos no jogo
+- ✅ Avisos no jogo (overlay + diálogo nativo)
+- ⬜ Avisos de estado da ligação vindos da ponte (ex.: "sem conexão ao servidor")
+- ⬜ **DLL proxy** (`dinput8.dll`) com **assinaturas de bytes** em vez de endereços fixos — sem
+  Python, funciona em mais versões
+- ⬜ Sequenciamento na lógica do APWorld; mais eventos (badges, que challenge é)
+
+Lista completa: [ROADMAP.md](ROADMAP.md).
+
+---
+
+## Contribuir
+
+Relatórios de bugs, logs e pull requests são bem-vindos — ver [CONTRIBUTING.md](CONTRIBUTING.md).
+**Nunca anexes ficheiros do jogo** (executáveis, dumps de memória, bases de dados do IDA).
+
+## Licença
+
+[MIT](LICENSE) © 2026 Leonardo Avram. A licença cobre só o código e a documentação deste projeto;
+o Disney Universe e todos os seus conteúdos pertencem aos respetivos donos.

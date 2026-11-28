@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "base_id": 6610000,
+  "items": [
+    {
+      "name": "World_Pirates",
+      "class": "progression",
+      "kind": "world",
+      "param": "piratas",
+      "id": 6610001
+    },
+    {
+      "name": "World_Alice",
+      "class": "progression",
+      "kind": "world",
+      "param": "alice",
+      "id": 6610002
+    },
+    {
+      "name": "World_LionKing",
+      "class": "progression",
+      "kind": "world",
+      "param": "lionking",
+      "id": 6610003
+    },
+    {
+      "name": "World_Monsters",
+      "class": "progression",
+      "kind": "world",
+      "param": "monsters",
+      "id": 6610004
+    },
+    {
+      "name": "World_Aladdin",
+      "class": "progression",
+      "kind": "world",
+      "param": "aladdin",
+      "id": 6610005
+    },
+    {
+      "name": "World_Walle",
+      "class": "progression",
+      "kind": "world",
+      "param": "walle",
+      "id": 6610006
+    },
+    {
+      "name": "Costume_abu",
+      "class": "useful",
+      "kind": "costume",
+      "param": "abu",
+      "id": 6610007
+    },
+    {
+      "name": "Costume_aladdin_costume",
+      "class": "useful",
+      "kind": "costume",
+      "param": "aladdin_costume",
+      "id": 6610008
+    },
+    {
+      "name": "Costume_alice_costume",
+      "class": "useful",
+      "kind": "costume",
+      "param": "alice_costume",
+      "id": 6610009
+    },
+    {
+      "name": "Costume_angelica",
+      "class": "useful",
+      "kind": "costume",
+      "param": "angelica",
+      "id": 6610010
+    },
+    {
+      "name": "Costume_ariel",
+      "class": "useful",
+      "kind": "costume",
+      "param": "ariel",
+      "id": 6610011
+    },
+    {
+      "name": "Costume_baloo",
+      "class": "useful",
+      "kind": "costume",
+      "param": "baloo",
+      "id": 6610012
+    },
+    {
+      "name": "Costume_barbossa",
+      "class": "useful",
+      "kind": "costume",
+      "param": "barbossa",
+      "id": 6610013
+    },
+    {
+      "name": "Costume_black_beard",
+      "class": "useful",
+      "kind": "costume",
+      "param": "black_beard",
+      "id": 6610014
+    },
+    {
+      "name": "Costume_burn-e",
+      "class": "useful",
+      "kind": "costume",
+      "param": "burn-e",
+      "id": 6610015
+    },
+    {
+      "name": "Costume_celia",
+      "class": "useful",
+      "kind": "costume",
+      "param": "celia",
+      "id": 6610016
+    },
+    {
+      "name": "Costume_cheshire_cat",
+      "class": "useful",
+      "kind": "costume",
+      "param": "cheshire_cat",
+      "id": 6610017
+    },
+    {
+      "name": "Costume_clu_2",
+      "class": "useful",
+      "kind": "costume",
+      "param": "clu_2",
+      "id": 6610018
+    },
+    {
+      "name": "Costume_donald",
+      "class": "useful",
+      "kind": "costume",
+      "param": "donald",
+      "id": 6610019
+    },
+    {
+      "name": "Costume_eve",
+      "class": "useful",
+      "kind": "costume",
+      "param": "eve",
+      "id": 6610020
+    },
+    {
+      "name": "Costume_gibbs",
+      "class": "useful",
+      "kind": "costume",
+      "param": "gibbs",
+      "id": 6610021
+    },
+    {
+      "name": "Costume_goofy",
+      "class": "useful",
+      "kind": "costume",
+      "param": "goofy",
+      "id": 6610022
+    },
+    {
+      "name": "Costume_hal",
+      "class": "useful",
+      "kind": "costume",
+      "param": "hal",
+      "id": 6610023
+    },
+    {
+      "name": "Costume_iago",
+      "class": "useful",
+      "kind": "costume",
+      "param": "iago",
+      "id": 6610024
+    },
+    {
+      "name": "Costume_jack_sparrow",
+      "class": "useful",
+      "kind": "costume",
+      "param": "jack_sparrow",
+      "id": 6610025
+    },
+    {
+      "name": "Costume_jafar",
+      "class": "useful",
+      "kind": "costume",
+      "param": "jafar",
+      "id": 6610026
+    },
+    {
+      "name": "Costume_jasmine",
+      "class": "useful",
+      "kind": "costume",
+      "param": "jasmine",
+      "id": 6610027
+    },
+    {
+      "name": "Costume_m-o",
+      "class": "useful",
+      "kind": "costume",
+      "param": "m-o",
+      "id": 6610028
+    },
+    {
+      "name": "Costume_mad_hatter",
+      "class": "useful",
+      "kind": "costume",
+      "param": "mad_hatter",
+      "id": 6610029
+    },
+    {
+      "name": "Costume_mickey",
+      "class": "useful",
+      "kind": "costume",
+      "param": "mickey",
+      "id": 6610030
+    },
+    {
+      "name": "Costume_mike",
+      "class": "useful",
+      "kind": "costume",
+      "param": "mike",
+      "id": 6610031
+    },
+    {
+      "name": "Costume_minnie",
+      "class": "useful",
+      "kind": "costume",
+      "param": "minnie",
+      "id": 6610032
+    },
+    {
+      "name": "Costume_nemo",
+      "class": "useful",
+      "kind": "costume",
+      "param": "nemo",
+      "id": 6610033
+    },
+    {
+      "name": "Costume_pumbaa",
+      "class": "useful",
+      "kind": "costume",
+      "param": "pumbaa",
+      "id": 6610034
+    },
+    {
+      "name": "Costume_quorra",
+      "class": "useful",
+      "kind": "costume",
+      "param": "quorra",
+      "id": 6610035
+    },
+    {
+      "name": "Costume_rafiki",
+      "class": "useful",
+      "kind": "costume",
+      "param": "rafiki",
+      "id": 6610036
+    },
+    {
+      "name": "Costume_randall",
+      "class": "useful",
+      "kind": "costume",
+      "param": "randall",
+      "id": 6610037
+    },
+    {
+      "name": "Costume_rapunzel",
+      "class": "useful",
+      "kind": "costume",
+      "param": "rapunzel",
+      "id": 6610038
+    },
+    {
+      "name": "Costume_red_queen",
+      "class": "useful",
+      "kind": "costume",
+      "param": "red_queen",
+      "id": 6610039
+    },
+    {
+      "name": "Costume_robin_hood",
+      "class": "useful",
+      "kind": "costume",
+      "param": "robin_hood",
+      "id": 6610040
+    },
+    {
+      "name": "Costume_sam",
+      "class": "useful",
+      "kind": "costume",
+      "param": "sam",
+      "id": 6610041
+    },
+    {
+      "name": "Costume_scar",
+      "class": "useful",
+      "kind": "costume",
+      "param": "scar",
+      "id": 6610042
+    },
+    {
+      "name": "Costume_simba",
+      "class": "useful",
+      "kind": "costume",
+      "param": "simba",
+      "id": 6610043
+    },
+    {
+      "name": "Costume_stitch",
+      "class": "useful",
+      "kind": "costume",
+      "param": "stitch",
+      "id": 6610044
+    },
+    {
+      "name": "Costume_sully",
+      "class": "useful",
+      "kind": "costume",
+      "param": "sully",
+      "id": 6610045
+    },
+    {
+      "name": "Costume_sushi_chef",
+      "class": "useful",
+      "kind": "costume",
+      "param": "sushi_chef",
+      "id": 6610046
+    },
+    {
+      "name": "Costume_timon",
+      "class": "useful",
+      "kind": "costume",
+      "param": "timon",
+      "id": 6610047
+    },
+    {
+      "name": "Costume_tinkerbell",
+      "class": "useful",
+      "kind": "costume",
+      "param": "tinkerbell",
+      "id": 6610048
+    },
+    {
+      "name": "Costume_tron",
+      "class": "useful",
+      "kind": "costume",
+      "param": "tron",
+      "id": 6610049
+    },
+    {
+      "name": "Costume_wall-e",
+      "class": "useful",
+      "kind": "costume",
+      "param": "wall-e",
+      "id": 6610050
+    },
+    {
+      "name": "Costume_white_rabbit",
+      "class": "useful",
+      "kind": "costume",
+      "param": "white_rabbit",
+      "id": 6610051
+    },
+    {
+      "name": "Coins_100",
+      "class": "filler",
+      "kind": "coins",
+      "qty": 100,
+      "id": 6610052
+    },
+    {
+      "name": "Coins_250",
+      "class": "filler",
+      "kind": "coins",
+      "qty": 250,
+      "id": 6610053
+    },
+    {
+      "name": "Coins_500",
+      "class": "filler",
+      "kind": "coins",
+      "qty": 500,
+      "id": 6610054
+    },
+    {
+      "name": "Coins_1000",
+      "class": "filler",
+      "kind": "coins",
+      "qty": 1000,
+      "id": 6610055
+    },
+    {
+      "name": "Coins_2500",
+      "class": "filler",
+      "kind": "coins",
+      "qty": 2500,
+      "id": 6610056
+    },
+    {
+      "name": "Coins_Random",
+      "class": "filler",
+      "kind": "coins",
+      "random": [
+        100,
+        2500
+      ],
+      "id": 6610057
+    },
+    {
+      "name": "Coins_Jackpot",
+      "class": "filler",
+      "kind": "coins",
+      "qty": 10000,
+      "id": 6610058
+    },
+    {
+      "name": "Nada",
+      "class": "filler",
+      "kind": "nothing",
+      "id": 6610059
+    }
+  ]
+}

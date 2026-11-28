@@ -1,0 +1,72 @@
+@echo off
+rem ============================================================================
+rem  Disney Universe - Archipelago mod: windowed, all logs
+rem    window : 1280x720 window (corner overlay works)
+rem    console: every event (deaths, coins, debug...)
+rem  Starts the Archipelago bridge (background, same console) and the game.
+rem  Server / slot / password / game folder: runs\server.txt
+rem  Closing the game also stops the bridge.
+rem ============================================================================
+setlocal EnableDelayedExpansion
+cd /d "%~dp0.."
+
+set "CFG=%~dp0server.txt"
+if not exist "!CFG!" (
+    copy /y "%~dp0server.example.txt" "!CFG!" >nul
+    echo [SETUP] Created runs\server.txt - put your server ip, port and slot in it, then run again.
+    start "" notepad "!CFG!"
+    goto :fail
+)
+
+set "IP=" & set "PORT=" & set "SLOT=" & set "PASSWORD=" & set "GAME_DIR="
+for /f "usebackq eol=# tokens=1,* delims==" %%A in ("!CFG!") do (
+    set "K=%%A" & set "K=!K: =!"
+    set "V=%%B"
+    for /f "tokens=* delims= " %%v in ("!V!") do set "V=%%v"
+    if /i "!K!"=="ip"       set "IP=!V!"
+    if /i "!K!"=="port"     set "PORT=!V!"
+    if /i "!K!"=="slot"     set "SLOT=!V!"
+    if /i "!K!"=="password" set "PASSWORD=!V!"
+    if /i "!K!"=="game_dir" set "GAME_DIR=!V!"
+)
+if not defined IP   ( echo [ERROR] runs\server.txt: "ip" is empty   & goto :fail )
+if not defined PORT ( echo [ERROR] runs\server.txt: "port" is empty & goto :fail )
+if not defined SLOT ( echo [ERROR] runs\server.txt: "slot" is empty & goto :fail )
+if not defined GAME_DIR set "GAME_DIR=C:\Program Files (x86)\Steam\steamapps\common\Disney Universe"
+set "URI=ws://!IP!:!PORT!"
+
+chcp 65001 >nul
+title Disney Universe - windowed, all logs (!URI!)
+echo Server: !URI!   Slot: !SLOT!
+echo Game:   !GAME_DIR!
+echo.
+
+rem stop a bridge left running by a previous session
+call :stop_bridge
+
+rem --- Archipelago bridge: background, same console ---
+if defined PASSWORD (
+    start "" /b python ap\bridge.py "!URI!" "!SLOT!" "!PASSWORD!"
+) else (
+    start "" /b python ap\bridge.py "!URI!" "!SLOT!"
+)
+
+rem --- mod + game: foreground ---
+set "DU_GAME_DIR=!GAME_DIR!"
+set "DU_WINDOWED=1"
+set "DU_CONSOLE="
+python -I client\events.py
+
+call :stop_bridge
+echo.
+echo Game closed (bridge stopped). Press any key to exit.
+pause >nul
+exit /b 0
+
+:stop_bridge
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name like 'python%%'\" | Where-Object { $_.CommandLine -like '*ap\bridge.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
+exit /b 0
+
+:fail
+pause
+exit /b 1

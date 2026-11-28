@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Game files — copyrighted, NEVER commit (executables, memory dumps, IDA DBs)
+# ---------------------------------------------------------------------------
+re/dumps/
+re/builds/
+*.exe
+*.dll
+*.bin
+*.i64
+*.idb
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+
+# ---------------------------------------------------------------------------
+# Personal / session data (created at runtime)
+# ---------------------------------------------------------------------------
+data/*
+!data/.gitkeep
+saves/
+*.log
+*.tmp
+*.bak*
+*.pre-ap-*
+
+# Archipelago: your server address, slot and local host script
+ap/info.txt
+runs/server.txt
+ap/HOST.bat
+ap/yamls/*
+!ap/yamls/example.yaml
+
+# Built APWorld (publish it in GitHub Releases instead)
+*.apworld
+
+# ---------------------------------------------------------------------------
+# Python / tooling / editors
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+.commandcode/
+.claude/
+Thumbs.db
+desktop.ini
+
+# stray file created by a Windows redirect to "nul"
+nul*

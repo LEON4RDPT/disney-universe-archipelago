@@ -1,0 +1,5 @@
+name: YourSlotName
+game: Disney Universe
+Disney Universe:
+  # all_worlds: receive the 6 worlds | all_checks: send all 441 checks
+  goal: all_worlds

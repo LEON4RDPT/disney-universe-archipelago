@@ -1,0 +1,14 @@
+# Disney Universe - Archipelago mod: launcher settings (read by every .bat in runs/)
+# Copy of this file: runs\server.txt  (that one is yours and is not committed to git)
+
+# Archipelago server address
+ip=127.0.0.1
+port=38281
+
+# your slot name (the "name:" in your player YAML) and the room password, if any
+slot=YourSlotName
+password=
+
+# game folder - leave empty for the default Steam path
+# (C:\Program Files (x86)\Steam\steamapps\common\Disney Universe)
+game_dir=
