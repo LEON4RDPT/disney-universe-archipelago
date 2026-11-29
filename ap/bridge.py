@@ -19,6 +19,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import sys
 import time
 import uuid as uuidlib
@@ -394,14 +395,23 @@ class Bridge:
         if not text:
             return
         ap_print(text)
-        if p.get("type") in ("ItemSend", "ItemCheat", "Hint"):
+        kind = p.get("type")
+        if kind in ("ItemSend", "ItemCheat", "Hint"):
             receiver = p.get("receiving")
             sender = (p.get("item") or {}).get("player")
             if receiver == self.my_slot:
                 to_game(text, "item")           # recebi (verde)
             elif sender == self.my_slot:
                 to_game(text, "check")          # enviei (amarelo)
-        elif p.get("type") in ("Goal", "Countdown") and p.get("slot", self.my_slot) == self.my_slot:
+            elif kind != "Hint":
+                to_game(text, "other")          # checks entre outros jogadores (azul)
+        elif kind in ("Join", "Part"):
+            # entrou / saiu da sala (roxo); no overlay sem a cauda "Client(0.6.9), [tags]."
+            to_game(re.sub(r"\s*Client\([^)]*\).*$", "", text), "player")
+        elif kind in ("Goal", "Release", "Collect"):
+            # meta / release / collect: a minha = branco; a dos outros = anúncio (roxo)
+            to_game(text, "info" if p.get("slot") == self.my_slot else "player")
+        elif kind == "Countdown":
             to_game(text, "info")
 
     async def flush_checks(self):

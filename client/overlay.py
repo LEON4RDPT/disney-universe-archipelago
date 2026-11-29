@@ -14,7 +14,9 @@ MARGIN = 12              # px do canto da área cliente
 WIDTH = 340
 CORNER = "bottom-left"   # bottom-left | bottom-right | top-left | top-right
 KEY = "#ff00ff"          # cor-chave: o fundo da janela fica 100% transparente
-COLORS = {"info": "#ffffff", "check": "#ffd34d", "item": "#7fe08a", "warn": "#ff6b6b"}
+COLORS = {"info": "#ffffff", "check": "#ffd34d", "item": "#7fe08a", "warn": "#ff6b6b",
+          "other": "#7ab8ff",     # checks entre outros jogadores (mensagens do AP)
+          "player": "#d29bff"}    # alguém entrou/saiu da sala, meta/release/collect dos outros
 
 u32 = ctypes.WinDLL("user32", use_last_error=True)
 _set_ptr = getattr(u32, "SetWindowLongPtrW", u32.SetWindowLongW)   # Python 64-bit: versão Ptr

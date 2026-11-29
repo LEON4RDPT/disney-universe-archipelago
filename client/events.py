@@ -1574,7 +1574,7 @@ def restore_unlocks(dbg):
 # escreve-se na mesma consola onde corre o log; correm noutra thread e só usam
 # read/write de memória (WriteProcessMemory é seguro com o jogo a correr)
 HELP = ("commands: unlock|lock <world | name | 0xid> | status | costumes | price <id> | "
-        "world_price [n] | money [n] | hello [pause] | notify [check|item|warn] <text> | help   "
+        "world_price [n] | money [n] | hello [pause] | notify [check|item|warn|other|player] <text> | help   "
         "(e.g.: unlock pirates, unlock jack_sparrow, world_price 50000)")
 # nomes em INGLÊS (principais) -> nome interno do comando; os nomes antigos em português
 # (desbloquear, estados, preco, dinheiro, ola, aviso, ajuda...) continuam a funcionar
@@ -1860,7 +1860,7 @@ def command_loop(dbg):
                 cmd_dinheiro(dbg, amount)
             elif cmd == "ola":
                 cmd_ola(dbg, pause=len(parts) > 1 and parts[1].lower() in ("pause", "pausa"))
-            elif cmd == "aviso":         # TESTE do overlay: aviso [check|item|warn] <texto>
+            elif cmd == "aviso":         # TESTE do overlay: aviso [check|item|warn|other|player] <texto>
                 import overlay
                 kind = parts[1].lower() if len(parts) > 2 and parts[1].lower() in overlay.COLORS else "info"
                 text = " ".join(parts[2:] if kind != "info" or (len(parts) > 2 and parts[1].lower() == "info")

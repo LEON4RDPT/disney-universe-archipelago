@@ -30,8 +30,8 @@ fixes for modern PCs.
 - An **APWorld** (`apworld/disneyuniverse`, 441 locations, 59 items, `goal` option) and a
   **bridge** (`ap/bridge.py`) that talks to the Archipelago server.
 - **In-game notifications:** a small overlay in the corner of the game window shows the
-  Archipelago messages that involve you (`<you> sent X to Y (location)` in yellow, items you receive
-  in green) and connection warnings (can't reach the server, refused, connected), 15 s each. The
+  Archipelago messages — what you send (yellow), what you receive (green), checks between other
+  players (blue), players joining/leaving and their goals (purple) — and connection warnings (can't reach the server, refused, connected), 15 s each. The
   game's **own native system dialog** can be used for important messages (it pauses the game
   until OK is pressed).
 
@@ -114,7 +114,7 @@ Type these in the mod console while the game runs:
 | `price <id>` / `world_price [n]` | price of an item / set the world price |
 | `money [n]` | **testing only** — add coins (default +10000) |
 | `hello [pause]` | **testing** — show the game's native system dialog |
-| `notify [check\|item\|warn] <text>` | **testing** — show a message in the corner overlay |
+| `notify [check\|item\|warn\|other\|player] <text>` | **testing** — show a message in the corner overlay |
 | `help` | list commands |
 
 The old Portuguese names (`desbloquear`, `estados`, `preco`, `dinheiro`, `ola`, `aviso`, `ajuda`...) still work.

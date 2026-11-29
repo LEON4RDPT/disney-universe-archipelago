@@ -142,10 +142,11 @@ elements (no free text), so notifications use a separate borderless, click-throu
 window (`client/overlay.py`, Tkinter) owned by the game window and glued to a corner of its client
 area. Messages expire after 15 s. It shows:
 
-- **Archipelago messages that involve this slot** — the bridge turns the server's `PrintJSON`
+- **Archipelago messages** — the bridge turns the server's `PrintJSON`
   packets into text (`X sent Y to Z (location)`, names from `GetDataPackage`) and appends them to
-  `data/ap_messages.jsonl`; a thread in the mod reads the new lines twice a second. Sent = yellow,
-  received = green.
+  `data/ap_messages.jsonl`; a thread in the mod reads the new lines twice a second. Colours: sent by
+  you = yellow, received by you = green, checks between other players = blue, someone joined/left
+  the room or another player's goal/release/collect = purple.
 - **Warnings:** bridge connection state (can't reach server / refused — once per outage —,
   connected, goal) and mod errors (rejected inbox items, failed calls).
 
@@ -164,7 +165,7 @@ Everything — gameplay lines included — is always written to `logs/<date_time
 share one folder; old runs are never deleted.
 
 Test commands (typed in the console): `unlock|lock <world|costume|0xid>`, `status`, `costumes`,
-`price <id>`, `world_price [n]`, `money [n]`, `hello [pause]`, `notify [check|item|warn] <text>`,
+`price <id>`, `world_price [n]`, `money [n]`, `hello [pause]`, `notify [check|item|warn|other|player] <text>`,
 `help`. The old Portuguese names still work as aliases.
 
 ## 9. Supporting another build

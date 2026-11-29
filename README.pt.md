@@ -30,8 +30,8 @@ em PCs modernos.
 - **APWorld** (`apworld/disneyuniverse`, 441 locations, 59 itens, opção `goal`) e **ponte**
   (`ap/bridge.py`) que fala com o servidor.
 - **Avisos no jogo:** um overlay pequeno no canto da janela mostra as mensagens do Archipelago
-  que te dizem respeito (`<o teu slot> sent X to Y (local)` a amarelo, itens recebidos a verde) e avisos de
-  ligação (servidor inacessível, ligação recusada, ligado), 15 s cada. Para avisos importantes
+  — o que envias (amarelo), o que recebes (verde), checks entre outros jogadores (azul), quem
+  entra/sai da sala e metas dos outros (roxo) — e avisos de ligação (servidor inacessível, ligação recusada, ligado), 15 s cada. Para avisos importantes
   usa-se a **caixa de diálogo nativa do próprio jogo** (pausa o jogo até carregares OK).
 
 **Consola** — mensagens do Archipelago como no cliente normal (`X sent Y to Z (local)`), avisos e
@@ -112,7 +112,7 @@ O mod e a ponte comunicam por ficheiros JSON em `data/` (criada no 1.º arranque
 | `price <id>` / `world_price [n]` | preço de um item / define o preço dos mundos |
 | `money [n]` | **só testes** — dá moedas (por defeito +10000) |
 | `hello [pause]` | **teste** — mostra a caixa de diálogo nativa do jogo |
-| `notify [check\|item\|warn] <texto>` | **teste** — mostra uma mensagem no overlay do canto |
+| `notify [check\|item\|warn\|other\|player] <texto>` | **teste** — mostra uma mensagem no overlay do canto |
 | `help` | lista de comandos |
 
 Os nomes antigos em português (`desbloquear`, `estados`, `preco`, `dinheiro`, `ola`, `aviso`, `ajuda`...) continuam a funcionar.
