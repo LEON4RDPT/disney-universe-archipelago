@@ -80,12 +80,12 @@ entry point and only then attaches.
 
    | Launcher | Window | Console |
    |---|---|---|
-   | `windowed_all_logs.bat` | 1280×720 window | every event (deaths, coins, debug…) |
-   | `windowed_archipelago_logs.bat` | 1280×720 window | only `[CHECK]` / `[AP]` lines |
-   | `fullscreen_all_logs.bat` | game's own fullscreen | every event |
-   | `fullscreen_archipelago_logs.bat` | game's own fullscreen | only `[CHECK]` / `[AP]` lines |
+   | `windowed_all_logs.bat` | 1280×720 window | debug/offsets + Archipelago messages (no deaths/kills/coins) |
+   | `windowed_archipelago_logs.bat` | 1280×720 window | only Archipelago messages (`X sent Y to Z`) + warnings |
+   | `fullscreen_all_logs.bat` | game's own fullscreen | debug/offsets + Archipelago messages (no deaths/kills/coins) |
+   | `fullscreen_archipelago_logs.bat` | game's own fullscreen | only Archipelago messages (`X sent Y to Z`) + warnings |
 
-   The full log is always written to `client/events.log`. The corner overlay is guaranteed in the
+   Full logs are written to a new folder on every run: `logs/<date_time>/` (`events.txt`, `events_raw.txt`, `bridge.txt`). The corner overlay is guaranteed in the
    **windowed** launchers; in exclusive fullscreen Windows may draw the game on top of it.
    Always start the game through a launcher: closing the console closes the game.
 

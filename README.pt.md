@@ -81,12 +81,12 @@ point original e só então se liga.
 
    | Launcher | Janela | Consola |
    |---|---|---|
-   | `windowed_all_logs.bat` | janela 1280×720 | todos os eventos (mortes, moedas, debug…) |
-   | `windowed_archipelago_logs.bat` | janela 1280×720 | só linhas `[CHECK]` / `[AP]` |
-   | `fullscreen_all_logs.bat` | ecrã inteiro do jogo | todos os eventos |
-   | `fullscreen_archipelago_logs.bat` | ecrã inteiro do jogo | só linhas `[CHECK]` / `[AP]` |
+   | `windowed_all_logs.bat` | janela 1280×720 | debug/offsets + mensagens do Archipelago (sem mortes/inimigos/moedas) |
+   | `windowed_archipelago_logs.bat` | janela 1280×720 | só mensagens do Archipelago (`X sent Y to Z`) + avisos |
+   | `fullscreen_all_logs.bat` | ecrã inteiro do jogo | debug/offsets + mensagens do Archipelago (sem mortes/inimigos/moedas) |
+   | `fullscreen_archipelago_logs.bat` | ecrã inteiro do jogo | só mensagens do Archipelago (`X sent Y to Z`) + avisos |
 
-   O log completo fica sempre em `client/events.log`. O overlay do canto é garantido nos
+   Os logs completos ficam numa pasta nova a cada execução: `logs/<data_hora>/` (`events.txt`, `events_raw.txt`, `bridge.txt`). O overlay do canto é garantido nos
    launchers **em janela**; em ecrã inteiro exclusivo o Windows pode desenhar o jogo por cima.
    Abre sempre o jogo por um launcher: fechar a consola fecha o jogo.
 

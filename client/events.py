@@ -5,28 +5,71 @@ send (immediate), with the event object in ecx. Event objects have the same layo
   +0x0 vtable, +0x4 refcount, +0x8 type id (0x499000NN), +0xC.. fields in constructor-argument order.
 So two hooks per build give a complete, named event feed. Per-build addresses live in builds.py.
 
-Readable lines go to events.log, raw event data to events_raw.log.
+Readable lines go to logs/<date_time>/events.txt, raw event data to events_raw.txt (new folder per run).
 """
 import datetime, json, os, struct, sys, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from dudbg import Debugger
 
-LOG = open(os.path.join(HERE, "events.log"), "a", buffering=1, encoding="utf-8")
-RAW = open(os.path.join(HERE, "events_raw.log"), "a", buffering=1, encoding="utf-8")
+# logs: UMA pasta nova por execução — logs/<AAAA-MM-DD_HH-MM-SS>/events.txt (+ events_raw.txt e
+# bridge.txt da ponte). O .bat põe DU_LOG_STAMP para o mod e a ponte partilharem a mesma pasta;
+# sem ele (python à mão) usa a hora de arranque. Nada é apagado — cada sessão fica com a sua.
+LOG_STAMP = os.environ.get("DU_LOG_STAMP") or f"{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}"
+LOG_DIR = os.path.join(os.path.dirname(HERE), "logs", LOG_STAMP)
+
+class _SessionLog:
+    """Ficheiro de log aberto só na 1.ª escrita (a ponte importa este módulo e não deve criar
+    ficheiros vazios do mod)."""
+    def __init__(self, name):
+        self.name, self.f = name, None
+
+    def write(self, s):
+        if self.f is None:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            self.f = open(os.path.join(LOG_DIR, self.name), "a", buffering=1, encoding="utf-8")
+        self.f.write(s)
+
+LOG = _SessionLog("events.txt")
+RAW = _SessionLog("events_raw.txt")
 
 def _stamp():
     return f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3]
 
-# runs\*_archipelago_logs.bat -> DU_CONSOLE=checks: a consola mostra APENAS os checks que dás ([CHECK])
-# e os itens que recebes ([AP]); o events.log continua a gravar TUDO (debug mantém-se lá).
+# O que aparece na CONSOLA (o logs/<data_hora>/events.txt continua a gravar TUDO — debug mantém-se lá):
+#   runs\*_archipelago_logs.bat (DU_CONSOLE=checks): só as mensagens do Archipelago (impressas
+#     pela ponte, ex. "X sent Y to Z (Check_...)") + avisos/erros + respostas aos comandos.
+#   runs\*_all_logs.bat: tudo (offsets, checks, [AP]...) MENOS a jogabilidade (_TAGS_GAMEPLAY).
 _QUIET_CHECKS = os.environ.get("DU_CONSOLE", "") == "checks"
 _TAGS_CHECKS = ("[CHECK]", "[AP]")
+# jogabilidade (mortes, inimigos, moedas, challenges...): nunca na consola nem no overlay — eram
+# uma linha (print+flush) por moeda/inimigo dentro do breakpoint e entupiam a consola
+_TAGS_GAMEPLAY = ("[MORTE]", "[SPAWN]", "[KILL]", "[MOEDAS]", "[FRASCO]", "[PICKUP]",
+                  "[CHALLENGE]", "[BADGE]", "[DINHEIRO]")
+# modo Archipelago: além dos avisos, mostra a consola de comandos (o que o jogador escreve)
+_TAGS_CMD = ("[CMD]", "[AVISO]")
+_ALERT_WORDS = ("erro", "rejeitad", "inválid", "falhou", "indisponíve", "descartad")
+
+def _is_alert(msg):
+    """Aviso/erro que o jogador deve ver (consola e overlay) em qualquer modo."""
+    if msg.startswith(("[crash]", "game exited")):
+        return True
+    low = msg.lower()
+    return any(w in low for w in _ALERT_WORDS)
+
+# avisos/erros também aparecem no overlay do canto (DU_OVERLAY_LOGS=0 desliga); o resto não —
+# o overlay é só para as mensagens do Archipelago (ponte -> data/ap_messages.jsonl) e avisos
+_OVERLAY_LOGS = os.environ.get("DU_OVERLAY_LOGS", "1").lower() not in ("0", "false", "no")
 
 def log(msg):
     line = f"{_stamp()} {msg}"
-    if not _QUIET_CHECKS or msg.startswith(_TAGS_CHECKS):
-        print(line, flush=True)
+    if not msg.startswith(_TAGS_GAMEPLAY):
+        alert = _is_alert(msg)
+        if (alert or not _QUIET_CHECKS
+                or (msg.startswith(_TAGS_CMD) and not msg.startswith("[CMD] SetContent"))):
+            print(line, flush=True)
+        if alert and _OVERLAY_LOGS and not msg.startswith(("[AVISO]", "[AP]")):  # [AP]: _hud próprio
+            _hud(msg, "warn")
     LOG.write(line + "\n"); RAW.write(line + "\n")
 
 def raw(msg):
@@ -175,6 +218,12 @@ def on_event(dbg, ctx):
             _record_costume_check(uid, step)   # -> Check_Costume_<alias>_LevelUp<passo>
         else:
             log(f"[UPGRADE] WeaponUpgraded {f[0]:#x} {uid:#x} {power:#x} {step:#x}")
+
+# breakpoint do PlayerStats::Add (moedas/inimigos): DESLIGADO — disparava em cada moeda e cada
+# inimigo (o jogo pára a cada breakpoint → travões) e nenhuma check depende dele; só alimentava
+# os contadores da linha [NIVEL] (ficam a 0) e a deteção de mortes pelo crédito do kill (a deteção
+# pelo PlayerSpawn continua). True = voltar a ligar.
+TRACK_STATS = False
 
 def on_player_stat(dbg, ctx):       # PlayerStats::Add(statId, amount)
     sid, amount = dbg.u32(ctx.Esp + 4), dbg.u32(ctx.Esp + 8)
@@ -595,8 +644,10 @@ def _apply_inbox_entry(dbg, e):
         if not 0 < qty <= 100_000:
             return f"qty fora do intervalo 1..100000 ({qty})"
         _REMOTE["queue"].append(("money", qty))
-        log(f"[AP] +{qty} moedas do Archipelago — na fila da carteira")
-        _hud(f"Received: {qty} coins", "item")
+        # desligado (pedido do utilizador): aviso de moedas recebidas — a mensagem do AP já diz
+        # "X sent Coins_500 to <tu>"; descomentar para voltar a mostrar
+        # log(f"[AP] +{qty} moedas do Archipelago — na fila da carteira")
+        # _hud(f"Received: {qty} coins", "item")
         return None
     if cmd in ("world", "costume"):
         name = e.get("name")
@@ -614,7 +665,7 @@ def _apply_inbox_entry(dbg, e):
             return f"cmd costume mas o alvo '{name}' é {tgt[0]}"
         cmd_unlock(dbg, name)
         log(f"[AP] inbox {cmd} '{name}' aplicado")
-        _hud(f"Received: {'World' if cmd == 'world' else 'Costume'} {_hud_name(name)}", "item")
+        _hud_local(f"Received: {'World' if cmd == 'world' else 'Costume'} {_hud_name(name)}", "item")
         return None
     return f"cmd desconhecido ({cmd!r})"
 
@@ -1200,12 +1251,60 @@ def _hud(text, kind="info"):
             return
         import overlay
         # janela forçada: o dudbg conhece o hwnd; fullscreen (DU_WINDOWED=0): procura-se pelo pid
-        hwnd = dbg.hwnd or _HUD.get("hwnd") or overlay.find_game_window(getattr(dbg, "pid", 0))
+        hwnd = dbg.hwnd or _HUD.get("hwnd")
+        if not hwnd and time.monotonic() >= _HUD.get("next_find", 0):
+            _HUD["next_find"] = time.monotonic() + 1.0      # procura pelo pid no máx. 1x/s
+            hwnd = overlay.find_game_window(getattr(dbg, "pid", 0))
         if hwnd:
             _HUD["hwnd"] = hwnd
             overlay.notify(hwnd, text, kind)
     except Exception as e:
         raw(f"overlay error: {e!r}")
+
+# avisos LOCAIS do mod ("Check: ...", "Received: World ...") — desligados: no jogo só aparecem as
+# mensagens do Archipelago (que já dizem o mesmo: "X sent Y to Z (Check_...)") e avisos.
+# True = voltar a mostrá-los (útil a jogar sem a ponte ligada).
+HUD_LOCAL_NOTICES = False
+
+def _hud_local(text, kind="info"):
+    if HUD_LOCAL_NOTICES:
+        _hud(text, kind)
+
+# mensagens do Archipelago -> overlay: a ponte (ap/bridge.py) acrescenta linhas JSON
+# {"text", "kind"} a data/ap_messages.jsonl; esta thread lê só as linhas novas (2x/s)
+AP_MESSAGES_PATH = os.path.join(os.path.dirname(HERE), "data", "ap_messages.jsonl")
+
+def _ap_messages_loop():
+    try:
+        pos = os.path.getsize(AP_MESSAGES_PATH)        # não repetir mensagens antigas
+    except OSError:
+        pos = 0
+    while True:
+        time.sleep(0.5)
+        try:
+            size = os.path.getsize(AP_MESSAGES_PATH)
+        except OSError:
+            continue
+        if size < pos:                                 # a ponte recomeçou o ficheiro
+            pos = 0
+        if size == pos:
+            continue
+        try:
+            with open(AP_MESSAGES_PATH, "rb") as f:
+                f.seek(pos)
+                chunk = f.read(size - pos)
+        except OSError:
+            continue
+        end = chunk.rfind(b"\n")                       # só linhas completas
+        if end < 0:
+            continue
+        pos += end + 1
+        for ln in chunk[:end].splitlines():
+            try:
+                m = json.loads(ln.decode("utf-8"))
+                _hud(m["text"], m.get("kind", "info"))
+            except (ValueError, KeyError, TypeError):
+                pass
 
 HUD_WORLD_NAMES = {"piratas": "Pirates", "pirates": "Pirates", "alice": "Alice", "lionking": "Lion King",
                    "monsters": "Monsters, Inc.", "aladdin": "Aladdin", "walle": "WALL-E", "wall-e": "WALL-E"}
@@ -1225,7 +1324,7 @@ def _hud_check(name):
     t = t.replace("Costume_", "Costume ").replace("LevelUp", "Level Up ").replace("Scenary", "Scenario ")
     t = re.sub(r"Level(\d)", r"Level \1", t).replace("_", " ")
     t = re.sub(r"^Costume (\w)", lambda m: "Costume " + m.group(1).upper(), t)
-    return _hud("Check: " + t, "check")
+    return _hud_local("Check: " + t, "check")
 
 def _record_check(name, meta):
     """Grava UMA check única em data/checks.json (não repetível — ex.: level-up de costume).
@@ -1382,7 +1481,7 @@ def _write_collectable(cid, world=None, scen=None, when=None):
             if wrote:
                 log(f"[CHECK] {key} ({cid:#010x}) obtido — data/collectables.json")
                 wn = _hud_name(world_key)
-                _hud(f"Check: {wn} Scenario {scen} Level {ll} - "
+                _hud_local(f"Check: {wn} Scenario {scen} Level {ll} - "
                      f"{HUD_COLLECTABLE.get(wn, 'Collectable')} {jj}", "check")
             if derived:
                 log(f"[CHECK] +{derived} endereços derivados para {world_key} "
@@ -1771,7 +1870,8 @@ def install(dbg):
     # callbacks only observe: return False so the original code runs
     for addr in (b["event_post"], b["event_send"]):
         dbg.add_bp(addr, lambda d, c: on_event(d, c) or False)
-    dbg.add_bp(b["stat_add"], lambda d, c: on_player_stat(d, c) or False)
+    if TRACK_STATS:
+        dbg.add_bp(b["stat_add"], lambda d, c: on_player_stat(d, c) or False)
     # investigação de desbloqueio de mundos (endereços por build em builds.py)
     for key, cb in (("content_name", on_content_name),
                     ("selection_query", on_selection_query),
@@ -1793,7 +1893,7 @@ def install(dbg):
         dbg.log(f"[UNLOCK] master byte {b['unlock_master_byte']:#x} = 1")
     elif not FORCE_UNLOCK:
         restore_unlocks(dbg)   # data/save.json — mundos desbloqueados por comando (p/ Archipelago)
-    log("hooks instalados (eventos + stats)")
+    log("hooks instalados (eventos" + (" + stats)" if TRACK_STATS else "; stats desligados)"))
 
 if __name__ == "__main__":
     # DU_WINDOWED=0 (runs\fullscreen_*.bat) => nao forcar janela: o jogo usa o modo proprio (fullscreen)
@@ -1802,5 +1902,6 @@ if __name__ == "__main__":
     d.on_game_ready = install
     d.launch()
     threading.Thread(target=command_loop, args=(d,), daemon=True).start()
+    threading.Thread(target=_ap_messages_loop, daemon=True, name="ap-messages").start()
     log("[CMD] consola de comandos ativa — escreve 'ajuda' para ver os comandos")
     d.run()
