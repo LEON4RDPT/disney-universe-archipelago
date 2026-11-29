@@ -7,7 +7,7 @@ Thanks for helping! Issues and pull requests can be written in **English or Port
 Please include:
 - your game build (the mod prints it at startup, e.g. `2024 (Steam re-release)`),
 - what you did and what happened,
-- the relevant part of `client/events.log` (and `data/bridge.log` for Archipelago issues).
+- the relevant part of `logs/<date_time>/events.txt` (and `bridge.txt` in the same folder for Archipelago issues).
 
 Remove anything private from logs (server address, passwords) before posting.
 

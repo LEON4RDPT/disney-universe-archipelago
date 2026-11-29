@@ -144,11 +144,11 @@ GameEvent_PlayerSpawn       ctor 0xbfd400  args 2
 ```
 O código não está otimizado (usa sempre `push ebp; mov ebp, esp`), o que torna fácil encontrar o início das funções e ler os argumentos.
 
-`client/events.py` põe um *breakpoint* em cada construtor e lê os argumentos da pilha (`[esp+4]`, `[esp+8]`, …). Também se faz hook de `0xa5fdd0` (soma uma estatística ao jogador: `(statId, quantidade)`).
+`client/events.py` põe um *breakpoint* em cada construtor e lê os argumentos da pilha (`[esp+4]`, `[esp+8]`, …). Também se fez hook de `0xa5fdd0` (soma uma estatística ao jogador: `(statId, quantidade)`) — hoje está **desligado por omissão** (`TRACK_STATS = False`): disparava em cada moeda e inimigo, e cada breakpoint pára o jogo um instante (travões); nenhuma check depende dele.
 
 ## 8. Interpretar os eventos (play-testing)
 
-Com os hooks a gravar tudo em bruto (`client/events_raw.log`), jogou-se um nível fazendo uma coisa de cada vez e cruzaram-se os tempos:
+Com os hooks a gravar tudo em bruto (na altura em `client/events_raw.log`; hoje `logs/<data_hora>/events_raw.txt`), jogou-se um nível fazendo uma coisa de cada vez e cruzaram-se os tempos:
 
 | Ação | O que apareceu |
 |---|---|
@@ -169,7 +169,7 @@ python -I re\rtti_live.py 0x629c240
 
 ### Como se deteta "morreste"
 O evento de morte não diz diretamente se a vítima é um jogador. A regra usada em `events.py`:
-- quem recebe crédito de uma kill (stat `0x61a00001`) é uma personagem de jogador;
+- quem recebe crédito de uma kill (stat `0x61a00001`) é uma personagem de jogador (só com `TRACK_STATS = True`);
 - a vítima de uma morte seguida de `PlayerSpawn` é uma personagem de jogador;
 - uma morte cuja vítima é uma personagem de jogador conhecida → `[MORTE]`.
 
@@ -180,7 +180,7 @@ O evento de morte não diz diretamente se a vítima é um jogador. A regra usada
 1. Procura pistas: `re\find_strings.py`, `re\rtti.py --list <regex>`.
 2. Encontra a função e os argumentos: `re\disasm.py <endereço> 60 --func`.
 3. Em `client/events.py`, acrescenta ao dicionário `EVENT_CTORS` (para eventos `GameEvent_*`) ou um `dbg.add_bp(endereço, callback)` em `install()`. O callback recebe o contexto: `ctx.Ecx` = `this`, argumentos em `dbg.u32(ctx.Esp + 4*N)`. Deve devolver `False` (só observar).
-4. Joga e compara `client/events_raw.log` com o que fizeste.
+4. Joga e compara `logs/<data_hora>/events_raw.txt` (pasta nova a cada execução) com o que fizeste. As linhas de jogabilidade (mortes, moedas…) não aparecem na consola, mas ficam sempre nesse ficheiro.
 
 ## Suportar outra versão do jogo (como se fez para a versão Steam 2024)
 

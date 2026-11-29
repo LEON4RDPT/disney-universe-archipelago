@@ -1,8 +1,8 @@
 # Disney Universe (PC) – technical reference
 
 User-facing docs: [README.md](README.md). Step-by-step story and how to redo it: [docs/COMO_FOI_FEITO.md](docs/COMO_FOI_FEITO.md).
-Desbloqueio de mundos (build 2024, validado em runtime): [docs/DESBLOQUEIO_MUNDOS.md](docs/DESBLOQUEIO_MUNDOS.md) — IDs dos mundos, byte mestre `0xD59BAA`, `Get/SetContentLockedState`, comandos da consola (`desbloquear alice` / `bloquear alice` / `estados`).
-Costumes (`0x616xxxxx`) e carteira: [docs/COSTUMES.md](docs/COSTUMES.md) — categoria `(id & 0x3FF00000) == 0x21600000`, preços `sub_491DF0` (tabela da loja +152/+124), wallet stat `0x60400000` no set `[0xD59B60]` (get `0xA88700` / set `0xA88650`), comandos debug do próprio jogo (`Get Rich Quick!` em `0x4FC970`, registo `0x4FCB50`) e do mod (`costumes` / `preco` / `dinheiro` / `desbloquear 0x616…`).
+Desbloqueio de mundos (build 2024, validado em runtime): [docs/DESBLOQUEIO_MUNDOS.md](docs/DESBLOQUEIO_MUNDOS.md) — IDs dos mundos, byte mestre `0xD59BAA`, `Get/SetContentLockedState`, comandos da consola (`unlock alice` / `lock alice` / `status`).
+Costumes (`0x616xxxxx`) e carteira: [docs/COSTUMES.md](docs/COSTUMES.md) — categoria `(id & 0x3FF00000) == 0x21600000`, preços `sub_491DF0` (tabela da loja +152/+124), wallet stat `0x60400000` no set `[0xD59B60]` (get `0xA88700` / set `0xA88650`), comandos debug do próprio jogo (`Get Rich Quick!` em `0x4FC970`, registo `0x4FCB50`) e do mod (`costumes` / `price` / `money` / `unlock 0x616…`).
 
 Builds: 2011 SteamGG/RLD `0x4e84aa53` (addresses below) and 2024 Steam `0x65f3acca` (see `client/builds.py`). 32-bit, image base `0x400000`.
 
@@ -40,7 +40,7 @@ Patch `0x95D81E`: `sete al` (`0F 94 C0`) → `mov al,1; nop` (`B0 01 90`).
 |---|---|
 | `0xA60AF0` | `GameStatsManager::OnCharacterDeath(GameEvent_CharacterDeath*)` – any character death |
 | `0xBBCA80` | `DeathState_Start` vtable[4] (OnEnter?) |
-| `0xA5FDD0` | player stats add: `this=PlayerStats, (statId, amount)`; stat ids look like `0x61a000xx` |
+| `0xA5FDD0` | player stats add: `this=PlayerStats, (statId, amount)`; stat ids look like `0x61a000xx` — breakpoint **off by default** (`TRACK_STATS = False`, causava travões) |
 | `0x9BA960` | stats add int `(statId, amount)` |
 | `0xA5D860` | ContentSetter unlock (`"ContentSetter:Unlocking %s"`) |
 | `0xA77460` | MiniBoss unlock |
@@ -67,7 +67,7 @@ Learned from play-testing (2026-11-01, first level):
 
 Settings: `%LOCALAPPDATA%\Disney Interactive Studios\Disney Universe\settings.xml`, format `<setting key="..." value="..."/>` (keys still unknown).
 
-## Diálogo de sistema nativo (build 2024, a testar — comando `ola` / `ola pausa`)
+## Diálogo de sistema nativo (build 2024, a testar — comando `hello` / `hello pause`)
 Evento `MWEventOnRequestCreateDialogue` (type `0x89900012`, ctor `0xA6C980`, thiscall
 `(sender, tipo, EXWString*, estilo, a6, a7)`, publicado com `event_post 0x747BA0`). Handler `MWSystemManager`
 `0x60D6F0` usa o texto do evento (+0x18) se não vazio, senão o id de localização (+0x1C) → `UITask_System`
@@ -75,7 +75,7 @@ Evento `MWEventOnRequestCreateDialogue` (type `0x89900012`, ctor `0xA6C980`, thi
 Estilo → nº de botões `dword_B49038` (1 = só OK). `EXWString(const wchar_t*)` = `0x9A3770`. Pausa pedida:
 `[0xD51DD8]->sub_A71780(bool, motivo)` (evento `0x89900005`, único ouvinte no PC é um nullsub — por confirmar).
 A caixa da loja de costumes é outra (`UITask_Confirmation`, `0x518B00`, texto por id + tokens `##COSTUMENAME`).
-Validado 2026-11-28: `ola` mostra o diálogo no menu e em nível (no nível congela o jogo até OK; ~1-2 s de atraso). Em nível
+Validado 2026-11-28: `hello` mostra o diálogo no menu e em nível (no nível congela o jogo até OK; ~1-2 s de atraso). Em nível
 o despacho é feito a partir do BP de `event_post` só quando o 1.º da fila é diálogo/pausa. `RequestPauseGame` sem efeito no PC.
 `UIControllerNotifications` (vtable `0xBC5AAC`, update `0x644560`) lê `UITask_Timeline` (`0x65DB60`): elementos de HUD
-da timeline dos níveis, sem texto livre — por isso os avisos de checks usam um overlay externo (`client/overlay.py`, comando `aviso`).
+da timeline dos níveis, sem texto livre — por isso os avisos de checks usam um overlay externo (`client/overlay.py`, comando `notify`).

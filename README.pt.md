@@ -29,12 +29,15 @@ em PCs modernos.
   poder ser comprados na loja e pacotes de moedas entram na carteira.
 - **APWorld** (`apworld/disneyuniverse`, 441 locations, 59 itens, opção `goal`) e **ponte**
   (`ap/bridge.py`) que fala com o servidor.
-- **Avisos no jogo:** um overlay pequeno no canto da janela mostra os checks e itens recebidos
-  durante 15 s cada; para avisos importantes usa-se a **caixa de diálogo nativa do próprio jogo**
-  (pausa o jogo até carregares OK).
+- **Avisos no jogo:** um overlay pequeno no canto da janela mostra as mensagens do Archipelago
+  — o que envias (amarelo), o que recebes (verde), checks entre outros jogadores (azul), quem
+  entra/sai da sala e metas dos outros (roxo) — e avisos de ligação (servidor inacessível, ligação recusada, ligado), 15 s cada. Para avisos importantes
+  usa-se a **caixa de diálogo nativa do próprio jogo** (pausa o jogo até carregares OK).
 
-**Consola de debug** — eventos em tempo real (mortes, kills, moedas, colecionáveis, challenges,
-nível concluído) e comandos para desbloquear mundos/costumes, ver preços, etc.
+**Consola** — mensagens do Archipelago como no cliente normal (`X sent Y to Z (local)`), avisos e
+comandos de teste para desbloquear mundos/costumes, ver preços, etc. Os launchers *all logs*
+mostram também o debug (ids/offsets, checks, desbloqueios). Cada execução guarda os logs completos
+em `logs/<data_hora>/`.
 
 ---
 
@@ -81,17 +84,21 @@ point original e só então se liga.
 
    | Launcher | Janela | Consola |
    |---|---|---|
-   | `windowed_all_logs.bat` | janela 1280×720 | todos os eventos (mortes, moedas, debug…) |
-   | `windowed_archipelago_logs.bat` | janela 1280×720 | só linhas `[CHECK]` / `[AP]` |
-   | `fullscreen_all_logs.bat` | ecrã inteiro do jogo | todos os eventos |
-   | `fullscreen_archipelago_logs.bat` | ecrã inteiro do jogo | só linhas `[CHECK]` / `[AP]` |
+   | `windowed_all_logs.bat` | janela 1280×720 | debug/offsets + mensagens do Archipelago (sem mortes/inimigos/moedas) |
+   | `windowed_archipelago_logs.bat` | janela 1280×720 | só mensagens do Archipelago (`X sent Y to Z`) + avisos |
+   | `fullscreen_all_logs.bat` | ecrã inteiro do jogo | debug/offsets + mensagens do Archipelago (sem mortes/inimigos/moedas) |
+   | `fullscreen_archipelago_logs.bat` | ecrã inteiro do jogo | só mensagens do Archipelago (`X sent Y to Z`) + avisos |
 
-   O log completo fica sempre em `client/events.log`. O overlay do canto é garantido nos
-   launchers **em janela**; em ecrã inteiro exclusivo o Windows pode desenhar o jogo por cima.
+   Os logs completos (incluindo mortes, moedas, inimigos… que a consola já não mostra) ficam numa
+   pasta nova a cada execução: `logs/<data_hora>/` — `events.txt` (mod), `events_raw.txt` (dados
+   brutos dos eventos) e `bridge.txt` (ponte do Archipelago). As execuções antigas nunca são
+   apagadas. O overlay do canto é garantido nos launchers **em janela**; em ecrã inteiro exclusivo
+   o Windows pode desenhar o jogo por cima.
    Abre sempre o jogo por um launcher: fechar a consola fecha o jogo.
 
 O mod e a ponte comunicam por ficheiros JSON em `data/` (criada no 1.º arranque):
-`checks.json` / `collectables.json` (checks → servidor) e `inbox.json` (itens → jogo).
+`checks.json` / `collectables.json` (checks → servidor), `inbox.json` (itens → jogo) e
+`ap_messages.jsonl` (mensagens/avisos do Archipelago → overlay do canto).
 
 ---
 
@@ -99,14 +106,16 @@ O mod e a ponte comunicam por ficheiros JSON em `data/` (criada no 1.º arranque
 
 | Comando | O que faz |
 |---|---|
-| `desbloquear <mundo\|costume\|0xid>` / `bloquear ...` | abre/fecha um mundo (`piratas`, `alice`, `lionking`, `monsters`, `aladdin`, `walle`) ou costume — fica em `data/save.json` |
-| `estados` | estado dos mundos |
+| `unlock <mundo\|costume\|0xid>` / `lock ...` | abre/fecha um mundo (`pirates`, `alice`, `lionking`, `monsters`, `aladdin`, `walle`) ou costume — fica em `data/save.json` |
+| `status` | estado dos mundos |
 | `costumes` | lista os 45 costumes: id, preço, estado |
-| `preco <id>` / `preco_mundo [n]` | preço de um item / define o preço dos mundos |
-| `dinheiro [n]` | **só testes** — dá moedas (por defeito +10000) |
-| `ola` | **teste** — mostra a caixa de diálogo nativa do jogo |
-| `aviso [check\|item\|warn] <texto>` | **teste** — mostra uma mensagem no overlay do canto |
-| `ajuda` | lista de comandos |
+| `price <id>` / `world_price [n]` | preço de um item / define o preço dos mundos |
+| `money [n]` | **só testes** — dá moedas (por defeito +10000) |
+| `hello [pause]` | **teste** — mostra a caixa de diálogo nativa do jogo |
+| `notify [check\|item\|warn\|other\|player] <texto>` | **teste** — mostra uma mensagem no overlay do canto |
+| `help` | lista de comandos |
+
+Os nomes antigos em português (`desbloquear`, `estados`, `preco`, `dinheiro`, `ola`, `aviso`, `ajuda`...) continuam a funcionar.
 
 ---
 
@@ -118,7 +127,8 @@ e o altera em memória — nenhum ficheiro do jogo é modificado no disco.
 - **Crash:** `GetProcessAffinityMask` é falsificado (4 núcleos) só para chamadas do código do jogo.
 - **Janela:** `D3DPRESENT_PARAMETERS` alterado em `IDirect3D9::CreateDevice` / `Reset`.
 - **Eventos:** todos os `GameEvent_*` do motor passam por uma função de post/send; um breakpoint
-  lá alimenta o log e a deteção de checks.
+  lá alimenta o log e a deteção de checks. (O breakpoint de `PlayerStats::Add` — moedas/inimigos —
+  está desligado por omissão: disparava em cada moeda e causava travões; `TRACK_STATS` em `events.py`.)
 - **Agir dentro do jogo** (desbloqueios, moedas, diálogos) usa *code caves*: num breakpoint a
   thread é desviada para uma rotina injetada que chama as funções do próprio jogo e depois volta.
 
@@ -138,7 +148,7 @@ Detalhes: [docs/OVERVIEW.md](docs/OVERVIEW.md) (inglês) e as notas detalhadas e
 | `DisneyUPC.exe not found in ...` | O jogo está noutra pasta → preenche `game_dir` em `runs/server.txt`. |
 | `Unsupported DisneyUPC.exe build` | Versão do jogo não suportada → ver tabela acima. |
 | O jogo fecha logo ao abrir pelo atalho normal | É o bug original dos 16+ núcleos. Abre por um launcher de `runs/`. |
-| A 1.ª morte só aparece no respawn | Normal: o mod só sabe qual é a tua personagem depois de matares um inimigo ou morreres uma vez. |
+| A 1.ª morte só aparece no respawn (em `events.txt`) | Normal: o mod só sabe qual é a tua personagem depois de morreres uma vez (o sinal pelos kills está desligado com `TRACK_STATS = False`). |
 
 ---
 
@@ -160,7 +170,7 @@ Detalhes: [docs/OVERVIEW.md](docs/OVERVIEW.md) (inglês) e as notas detalhadas e
 - ✅ Deteção de eventos, desbloqueio de mundos/costumes, save persistente do mod
 - ✅ Checks do Archipelago, APWorld, ponte, itens recebidos no jogo
 - ✅ Avisos no jogo (overlay + diálogo nativo)
-- ⬜ Avisos de estado da ligação vindos da ponte (ex.: "sem conexão ao servidor")
+- ✅ Mensagens do Archipelago + avisos de estado da ligação na consola e no overlay
 - ⬜ **DLL proxy** (`dinput8.dll`) com **assinaturas de bytes** em vez de endereços fixos — sem
   Python, funciona em mais versões
 - ⬜ Sequenciamento na lógica do APWorld; mais eventos (badges, que challenge é)

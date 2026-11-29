@@ -2,7 +2,8 @@
 rem ============================================================================
 rem  Disney Universe - Archipelago mod: windowed, Archipelago logs
 rem    window : 1280x720 window (corner overlay works)
-rem    console: only [CHECK] / [AP] lines (full log still in client\events.log)
+rem    console: only Archipelago messages (X sent Y to Z) + warnings/errors
+rem             (full logs still in logs\<date_time>\: events.txt, bridge.txt)
 rem  Starts the Archipelago bridge (background, same console) and the game.
 rem  Server / slot / password / game folder: runs\server.txt
 rem  Closing the game also stops the bridge.
@@ -43,6 +44,13 @@ echo.
 
 rem stop a bridge left running by a previous session
 call :stop_bridge
+
+rem --- console mode (read by the bridge too, so set before it starts) ---
+set "DU_CONSOLE=checks"
+
+rem --- logs: new folder per run, logs\<date_time>\ (shared by the mod and the bridge) ---
+for /f "delims=" %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HH-mm-ss"') do set "DU_LOG_STAMP=%%T"
+echo Logs:   logs\!DU_LOG_STAMP!\
 
 rem --- Archipelago bridge: background, same console ---
 if defined PASSWORD (
