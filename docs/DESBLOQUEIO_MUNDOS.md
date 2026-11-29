@@ -6,7 +6,7 @@
 
 Estado: **validado em runtime** — o bypass de desbloqueio funciona e remove o "paywall" dos mundos
 (testado a 2026-11-06 21:50, sessão navegou Piratas → Alice → restantes mundos).
-**Desbloqueio seletivo por comando validado a 2026-11-09 (~23:0x):** `desbloquear alice` → tile
+**Desbloqueio seletivo por comando validado a 2026-11-09 (~23:0x):** `unlock alice` → tile
 `0x62400006` + mundo + níveis criados/abertos, paywall desaparece e o mundo entra. A chave que
 faltava era o **tile clicável** (ver [secção 4](#4-ids-dos-mundos-mapeados-em-runtime), "Tiles") —
 o gate/paywall perguntam pelo tile, não pelo id de conteúdo.
@@ -22,13 +22,13 @@ O desbloqueio é **dirigido pela consola** (a mesma janela onde corre o log) —
 `lionking`, `monsters`, `aladdin`, `walle`):
 
 ```
-desbloquear alice      # Alice: tile 0x62400006 + mundo 0x41400234 + níveis 0x414002E8, 0x414002DE
-bloquear alice         # volta a pôr o estado bloqueado (1)
-estados                # estado dos ids registados ("?" = sem item) + bypass ativo
-ajuda                  # lista de comandos (aliases: unlock, lock, status, help)
+unlock alice           # Alice: tile 0x62400006 + mundo 0x41400234 + níveis 0x414002E8, 0x414002DE
+lock alice             # volta a pôr o estado bloqueado (1)
+status                 # estado dos ids registados ("?" = sem item) + bypass ativo
+help                   # lista de comandos (os nomes PT antigos — desbloquear, bloquear, estados, ajuda — também funcionam)
 ```
 
-`desbloquear` faz as duas metades do desbloqueio:
+`unlock` faz as duas metades do desbloqueio:
 
 1. põe os ids em `UNLOCK_IDS` → o bypass do breakpoint `0x5DFA60` devolve logo `0` (caminho A);
 2. escreve `0` em `*(item+0x10)` de cada id → a UI, que lê o estado diretamente do item, também o vê
@@ -38,7 +38,7 @@ Ids **sem item** no mapa (ex.: os níveis do Alice — ver secção 8: não é c
 conteúdo por **criar**) não admitem escrita de bytes: o comando põe-os numa fila e chama
 `SetContentLockedState(id, 0)` **dentro do processo** (cave com desvio de contexto), que os cria via
 `sub_4919E0` (get-or-create). Dispara na próxima consulta da UI (carrossel ou construção da lista);
-`[UNLOCK] SetContentLockedState(...)` + `[CMD] … executado no processo` confirmam; `estados` mostra
+`[UNLOCK] SetContentLockedState(...)` + `[CMD] … executado no processo` confirmam; `status` mostra
 a fila pendente.
 
 Para registar outro mundo, acrescenta uma linha a `WORLDS` com os IDs da tabela
@@ -61,7 +61,7 @@ fábrica com o **Alice desbloqueado** (base para o lado do Archipelago — `inst
 
 > **2026-11-11 — JSONs limpos para a ronda de testes:** `data/save.json` ficou só com a estrutura
 > vazia (`unlocked.worlds`/`costumes` = `[]`; o Alice de fábrica e o `world_price` de teste saíram)
-> e `data/checks.json` sem checks — repõe-se com `desbloquear alice` / `preco_mundo n` / ao jogar
+> e `data/checks.json` sem checks — repõe-se com `unlock alice` / `world_price n` / ao jogar
 > (ver [COSTUMES.md §5](COSTUMES.md), [CHECKS.md §7](CHECKS.md)).
 
 ---
@@ -266,7 +266,7 @@ Detalhes aprendidos à custa do log:
    ou `disasm` direto (funciona mesmo sem função definida).
 4. **Getters inlined/inacessíveis**: os `+0x192/+0x193` não têm chamadores diretos nesta build
    (só o xref de registo) → localizados pela string do comando + os `push offset sub_XXXX` do registo.
-5. **Validação em runtime**: `run.bat` + hooks; hover por mundo para correlacionar ID↔nome.
+5. **Validação em runtime**: launcher `runs/*.bat` + hooks; hover por mundo para correlacionar ID↔nome.
 
 Notas do MCP: `limit`/`max_instructions` rejeitam números (chegam como string) → omitir;
 `addrs`/`patterns` aceitam só string (um valor por chamada).
@@ -286,15 +286,15 @@ mundos bloqueados: lê o estado **diretamente** do item (`*(item+0x10)`), como s
 `sub_5DFA60` e no caminho B de `sub_517320`. Por isso o bypass por breakpoint nunca pegava.
 
 **Implementação por comando (em `client/events.py`):**
-- `command_loop` — thread que lê a consola: `desbloquear <mundo>` | `bloquear <mundo>` | `estados` | `ajuda`;
+- `command_loop` — thread que lê a consola: `unlock <mundo>` | `lock <mundo>` | `status` | `help`;
 - `_content_items(dbg, cid)` reproduce o lookup do jogo só com leituras: `count=[0xD4D19C]`,
   `array=[0xD4D1A0]` → `node=[mgr+0x5C]` → mapa binário em `node+0x0C` (`cont=[m+8]`, `entradas 8B=[m+0xC]`,
   chave=id) → `item = [[node+0x18] + 8·idx + 4]`;
-- `desbloquear` = `UNLOCK_IDS |= ids` (bypass em `0x5DFA60`, caminho A) + `set_content_state(dbg, ids, 0)`
-  (escreve `0` em `[item+0x10]`, caminho B); `bloquear` = remove do bypass e escreve `1`;
+- `unlock` = `UNLOCK_IDS |= ids` (bypass em `0x5DFA60`, caminho A) + `set_content_state(dbg, ids, 0)`
+  (escreve `0` em `[item+0x10]`, caminho B); `lock` = remove do bypass e escreve `1`;
 - ids cujos itens **não existem** vão para a fila `_REMOTE["queue"]` e são criados por uma **chamada
-  remota a `SetContentLockedState`** (mecanismo abaixo); `estados` mostra o tamanho da fila;
-- `estados` → `unlock_items(snapshot=True, ids=…)` loga `[ESTADOS] 0x15f=1 0x234=0 0x2e8=? …`
+  remota a `SetContentLockedState`** (mecanismo abaixo); `status` mostra o tamanho da fila;
+- `status` → `unlock_items(snapshot=True, ids=…)` loga `[ESTADOS] 0x15f=1 0x234=0 0x2e8=? …`
   (mundos + níveis registados em `WORLDS`; `?` = id sem item).
 
 **Offsets do lookup confirmados no IDA (build 2024, headless, 2026-11-09):**
@@ -341,7 +341,7 @@ como faltante se **não estiver em TODOS os managers** (o Set get-or-create repa
 usado por `set_content_state` e pelo self-heal de `on_lock_check`.
 
 **Checklist:**
-1. ✅ **validado (2026-11-09):** `desbloquear alice` → `SetContentLockedState(0x62400006/0x414002de/
+1. ✅ **validado (2026-11-09):** `unlock alice` → `SetContentLockedState(0x62400006/0x414002de/
    0x414002e8, 0)` no processo → paywall do Alice desaparece e o mundo abre. (O tile foi a peça que
    faltava — logs da sessão 22:53 mostravam gate/paywall só a perguntar por `0x62400006`.)
 2. Reserva: se algum cartão insistir com `sem item` depois do Set, rever a origem daquele id
@@ -357,10 +357,10 @@ usado por `set_content_state` e pelo self-heal de `on_lock_check`.
 
 ---
 
-## 9. Preço dos mundos configurável — `preco_mundo` (barrar a compra normal, 2026-11-10)
+## 9. Preço dos mundos configurável — `world_price` (barrar a compra normal, 2026-11-10)
 
 **Objectivo:** tornar a compra normal de mundos proibitiva (**2000 → 50000**) sem
-interceptações — `desbloquear`/AP **ignoram preços** (dão o mundo por estado), por isso só o
+interceptações — `unlock`/AP **ignoram preços** (dão o mundo por estado), por isso só o
 caminho "pagar com moedas" fica barrado.
 
 **Fonte única do preço (provada em runtime):** mapa `[0xD56E04]` → entrada do tile `0x624…` →
@@ -371,11 +371,11 @@ logo uma escrita muda paywall + afford + débito de uma vez. (Inserções de ent
 
 | Comando | Efeito |
 |---|---|
-| `preco_mundo` | mostra os preços actuais de todos os tiles |
-| `preco_mundo 50000` | escreve 50000 em todos os tiles, persiste em `data/save.json → world_price` e **re-aplica a cada arranque** (adiado até o mapa carregar; repara rebuilds de conteúdo) |
+| `world_price` | mostra os preços actuais de todos os tiles |
+| `world_price 50000` | escreve 50000 em todos os tiles, persiste em `data/save.json → world_price` e **re-aplica a cada arranque** (adiado até o mapa carregar; repara rebuilds de conteúdo) |
 
-Validação: `preco_mundo 50000` → `preco 0x62400006` passa de 2000 a **50000**; a paywall do
-mundo passa a mostrar 50000 (e "sem moedas" sem 50k). Reversão: `preco_mundo 2000`.
+Validação: `world_price 50000` → `price 0x62400006` passa de 2000 a **50000**; a paywall do
+mundo passa a mostrar 50000 (e "sem moedas" sem 50k). Reversão: `world_price 2000`.
 
 Notas:
 - Cobre **só a compra por moedas de mundos** — a progressão de níveis/`ContentSetter::Unlock`
@@ -385,7 +385,7 @@ Notas:
 
 ### Compra de mundos por moedas BLOQUEADA (2026-11-11)
 
-**Decisão: mundos chegam só por comando (`desbloquear <mundo>`) e, mais tarde, por item do AP —
+**Decisão: mundos chegam só por comando (`unlock <mundo>`) e, mais tarde, por item do AP —
 nunca por moedas.** Implementado em dois pontos (kill-switch `GATE_WORLD_PURCHASE` em `events.py`):
 
 | bp | O que faz |
@@ -394,5 +394,5 @@ nunca por moedas.** Implementado em dois pontos (kill-switch `GATE_WORLD_PURCHAS
 | afford (`0x5187D1`, partilhado) | "pode-comprar?" do cartão do mundo = falso → o diálogo nem habilita; uid de tile/mundo é sempre negado por `_purchase_denied` |
 
 Logs: `[BLOCK] compra de mundo … (só comandos/AP)` e `[BLOCK] … "pode-comprar" = falso (mundos…)`
-(1× por uid). O `preco_mundo` passa a ser barreira dupla (o preço continua a escrever-se, mas a
+(1× por uid). O `world_price` passa a ser barreira dupla (o preço continua a escrever-se, mas a
 compra nem chega lá). **Validação pendente:** clicar "buy" num mundo → `[BLOCK]` + carteira intacta.

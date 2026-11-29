@@ -29,12 +29,16 @@ fixes for modern PCs.
   buyable in the shop, and coin bundles go straight into the wallet.
 - An **APWorld** (`apworld/disneyuniverse`, 441 locations, 59 items, `goal` option) and a
   **bridge** (`ap/bridge.py`) that talks to the Archipelago server.
-- **In-game notifications:** a small overlay in the corner of the game window lists your checks
-  and received items for 15 s each, and the game's **own native system dialog** can be used for
-  important messages (it pauses the game until OK is pressed).
+- **In-game notifications:** a small overlay in the corner of the game window shows the
+  Archipelago messages that involve you (`<you> sent X to Y (location)` in yellow, items you receive
+  in green) and connection warnings (can't reach the server, refused, connected), 15 s each. The
+  game's **own native system dialog** can be used for important messages (it pauses the game
+  until OK is pressed).
 
-**Debug console** — live event feed (deaths, kills, coins, collectables, challenges, level
-completed) and commands to unlock worlds/costumes, inspect prices, etc.
+**Console** — Archipelago messages like the regular AP client (`X sent Y to Z (location)`),
+warnings, and test commands to unlock worlds/costumes, inspect prices, etc. The *all logs*
+launchers also show the debug feed (ids/offsets, checks, unlocks). Every run keeps its full logs in
+`logs/<date_time>/`.
 
 ---
 
@@ -85,12 +89,16 @@ entry point and only then attaches.
    | `fullscreen_all_logs.bat` | game's own fullscreen | debug/offsets + Archipelago messages (no deaths/kills/coins) |
    | `fullscreen_archipelago_logs.bat` | game's own fullscreen | only Archipelago messages (`X sent Y to Z`) + warnings |
 
-   Full logs are written to a new folder on every run: `logs/<date_time>/` (`events.txt`, `events_raw.txt`, `bridge.txt`). The corner overlay is guaranteed in the
-   **windowed** launchers; in exclusive fullscreen Windows may draw the game on top of it.
+   Full logs (including deaths, coins, kills… that the console no longer shows) are written to a
+   new folder on every run: `logs/<date_time>/` — `events.txt` (mod), `events_raw.txt` (raw event
+   data) and `bridge.txt` (Archipelago bridge). Old runs are never deleted. The corner overlay is
+   guaranteed in the **windowed** launchers; in exclusive fullscreen Windows may draw the game on
+   top of it.
    Always start the game through a launcher: closing the console closes the game.
 
 The mod and the bridge talk through JSON files in `data/` (created on first run):
-`checks.json` / `collectables.json` (checks → server) and `inbox.json` (items → game).
+`checks.json` / `collectables.json` (checks → server), `inbox.json` (items → game) and
+`ap_messages.jsonl` (Archipelago messages/warnings → corner overlay).
 
 ---
 
@@ -100,14 +108,16 @@ Type these in the mod console while the game runs:
 
 | Command | What it does |
 |---|---|
-| `desbloquear <world\|costume\|0xid>` / `bloquear ...` | unlock / lock a world (`piratas`, `alice`, `lionking`, `monsters`, `aladdin`, `walle`) or costume — saved in `data/save.json` |
-| `estados` | lock state of the worlds |
+| `unlock <world\|costume\|0xid>` / `lock ...` | unlock / lock a world (`pirates`, `alice`, `lionking`, `monsters`, `aladdin`, `walle`) or costume — saved in `data/save.json` |
+| `status` | lock state of the worlds |
 | `costumes` | list the 45 costumes: id, price, state |
-| `preco <id>` / `preco_mundo [n]` | price of an item / set the world price |
-| `dinheiro [n]` | **testing only** — add coins (default +10000) |
-| `ola` | **testing** — show the game's native system dialog |
-| `aviso [check\|item\|warn] <text>` | **testing** — show a message in the corner overlay |
-| `ajuda` | list commands |
+| `price <id>` / `world_price [n]` | price of an item / set the world price |
+| `money [n]` | **testing only** — add coins (default +10000) |
+| `hello [pause]` | **testing** — show the game's native system dialog |
+| `notify [check\|item\|warn] <text>` | **testing** — show a message in the corner overlay |
+| `help` | list commands |
+
+The old Portuguese names (`desbloquear`, `estados`, `preco`, `dinheiro`, `ola`, `aviso`, `ajuda`...) still work.
 
 ---
 
@@ -119,7 +129,8 @@ The mod is a tiny **WOW64 debugger written in Python** (`client/dudbg.py`) that 
 - **Crash fix:** `GetProcessAffinityMask` is faked (4 cores) only for calls from game code.
 - **Windowed mode:** `D3DPRESENT_PARAMETERS` is patched in `IDirect3D9::CreateDevice` / `Reset`.
 - **Events:** every engine `GameEvent_*` goes through one post/send function; a breakpoint there
-  feeds the event log and the check detection.
+  feeds the event log and the check detection. (The `PlayerStats::Add` breakpoint for coins/kills
+  is off by default — it fired on every coin and caused stutter; `TRACK_STATS` in `events.py`.)
 - **Acting inside the game** (unlocks, coins, dialogs) uses *code caves*: the thread is diverted
   at a breakpoint into a small injected routine that calls the game's own functions, then resumes.
 
@@ -140,11 +151,13 @@ client/
   builds.py             per-build addresses
   overlay.py            corner notification overlay
 ap/
-  bridge.py             Archipelago client: checks -> server, items -> data/inbox.json
+  bridge.py             Archipelago client: checks -> server, items -> data/inbox.json,
+                        server messages -> console + data/ap_messages.jsonl (overlay)
 apworld/disneyuniverse/ the Archipelago world (locations, items, options, tests, docs)
 tools/gen_ap_data.py    regenerates the shared item/location tables (single source of truth)
 re/                     reverse-engineering helpers (dumping, RTTI, signatures, disassembly)
 docs/                   technical documentation
+logs/                   one folder per run with the full logs (created at runtime, not in git)
 NOTES.md                technical reference: addresses, events, IDs
 ROADMAP.md              done / next
 ```
@@ -170,7 +183,7 @@ ROADMAP.md              done / next
 - ✅ Event detection, world/costume unlocking, persistent mod save
 - ✅ Archipelago checks, APWorld, bridge, items received in-game
 - ✅ In-game notifications (overlay + native dialog)
-- ⬜ Connection-status warnings from the bridge (e.g. "lost connection to server")
+- ✅ Archipelago messages + connection-status warnings in the console and the overlay
 - ⬜ **DLL proxy** (`dinput8.dll`) with **byte signatures** instead of fixed addresses — no Python,
   works on more builds
 - ⬜ Logic sequencing in the APWorld; more events (badges, which challenge)

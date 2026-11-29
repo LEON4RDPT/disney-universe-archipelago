@@ -1573,12 +1573,21 @@ def restore_unlocks(dbg):
 # --- comandos da consola (desbloqueio dirigido pelo utilizador) ---
 # escreve-se na mesma consola onde corre o log; correm noutra thread e só usam
 # read/write de memória (WriteProcessMemory é seguro com o jogo a correr)
-HELP = ("comandos: desbloquear|bloquear <mundo | nome | 0xid> | estados | costumes | preco <id> | "
-        "preco_mundo [n] | dinheiro [n] | ola [pausa] | aviso [check|item|warn] <texto> | ajuda   (ex.: desbloquear alice, preco_mundo 50000)")
-ALIASES = {"unlock": "desbloquear", "lock": "bloquear", "status": "estados", "help": "ajuda", "?": "ajuda"}
+HELP = ("commands: unlock|lock <world | name | 0xid> | status | costumes | price <id> | "
+        "world_price [n] | money [n] | hello [pause] | notify [check|item|warn] <text> | help   "
+        "(e.g.: unlock pirates, unlock jack_sparrow, world_price 50000)")
+# nomes em INGLÊS (principais) -> nome interno do comando; os nomes antigos em português
+# (desbloquear, estados, preco, dinheiro, ola, aviso, ajuda...) continuam a funcionar
+ALIASES = {"unlock": "desbloquear", "lock": "bloquear", "status": "estados", "help": "ajuda",
+           "?": "ajuda", "price": "preco", "world_price": "preco_mundo", "money": "dinheiro",
+           "hello": "ola", "notify": "aviso"}
+WORLD_ALIASES = {"pirates": "piratas", "wall-e": "walle", "lion_king": "lionking"}  # nome EN -> chave interna
+
+_WORLDS_EN = [{"piratas": "pirates"}.get(w, w) for w in WORLDS]   # nomes mostrados nas mensagens
 
 def _parse_target(name):
     """nome do comando -> (categoria, ids, rótulo); categoria: 'world' | 'costume' | 'id'."""
+    name = WORLD_ALIASES.get(name, name)
     if name in WORLDS:
         return "world", WORLDS[name], name
     if name in COSTUMES:
@@ -1594,7 +1603,7 @@ def cmd_unlock(dbg, name):
     tgt = _parse_target(name)
     if tgt is None:
         log(f"[CMD] alvo desconhecido ({name or 'falta o nome'}) — mundos: "
-            + ", ".join(sorted(WORLDS)) + " | costumes: 0x616xxxxx (ex.: desbloquear 0x6160001d)")
+            + ", ".join(sorted(_WORLDS_EN)) + " | costumes: name or 0x616xxxxx (e.g.: unlock 0x6160001d)")
         return
     cat, ids, label = tgt
     if cat == "costume":
@@ -1631,7 +1640,7 @@ def cmd_lock(dbg, name):
     tgt = _parse_target(name)
     if tgt is None:
         log(f"[CMD] alvo desconhecido ({name or 'falta o nome'}) — mundos: "
-            + ", ".join(sorted(WORLDS)) + " | costumes: 0x616xxxxx (ex.: bloquear 0x6160001d)")
+            + ", ".join(sorted(_WORLDS_EN)) + " | costumes: name or 0x616xxxxx (e.g.: lock 0x6160001d)")
         return
     cat, ids, label = tgt
     if cat == "costume":                       # bloquear a compra (volta ao estado por omissão)
@@ -1732,7 +1741,7 @@ def cmd_costumes(dbg):
 def cmd_preco(dbg, name):
     tgt = _parse_target(name)
     if tgt is None:
-        log(f"[PRECO] alvo desconhecido ({name or 'falta o id'}) — ex.: preco 0x6160001d")
+        log(f"[PRECO] alvo desconhecido ({name or 'falta o id'}) — e.g.: price 0x6160001d")
         return
     ids = tgt[1]
     # mundos: o preço mora no tile (0x624xxxxx), não no id do mundo
@@ -1768,7 +1777,7 @@ def cmd_preco_mundo(dbg, arg=None):
     try:
         n = int(arg, 0)
     except ValueError:
-        log(f"[PRECO] valor inválido ({arg}) — ex.: preco_mundo 50000 | preco_mundo (ver)")
+        log(f"[PRECO] valor inválido ({arg}) — e.g.: world_price 50000 | world_price (show)")
         return
     if not (0 < n <= 999999):
         log("[PRECO] valor fora do intervalo (1..999999)")
@@ -1779,7 +1788,7 @@ def cmd_preco_mundo(dbg, arg=None):
     _save_write(data)
     if _apply_world_price(dbg, n):
         log(f"[PRECO] preços dos mundos = {n} — guardado (world_price) e re-posto a cada arranque"
-            f" | valida com: preco 0x62400006")
+            f" | check with: price 0x62400006")
     else:
         log(f"[PRECO] {n} guardado (world_price) — aplicado quando o mapa de tiles carregar")
 
@@ -1843,19 +1852,19 @@ def command_loop(dbg):
                     try:
                         amount = int(parts[1], 0)
                     except ValueError:
-                        log(f"[DINHEIRO] valor inválido ({parts[1]}) — ex.: dinheiro 5000 "
-                            f"ou dinheiro (default +{MONEY_DEFAULT})")
+                        log(f"[DINHEIRO] valor inválido ({parts[1]}) — e.g.: money 5000 "
+                            f"or money (default +{MONEY_DEFAULT})")
                         continue
                 else:
                     amount = MONEY_DEFAULT
                 cmd_dinheiro(dbg, amount)
             elif cmd == "ola":
-                cmd_ola(dbg, pause=len(parts) > 1 and parts[1].lower() == "pausa")
+                cmd_ola(dbg, pause=len(parts) > 1 and parts[1].lower() in ("pause", "pausa"))
             elif cmd == "aviso":         # TESTE do overlay: aviso [check|item|warn] <texto>
                 import overlay
                 kind = parts[1].lower() if len(parts) > 2 and parts[1].lower() in overlay.COLORS else "info"
                 text = " ".join(parts[2:] if kind != "info" or (len(parts) > 2 and parts[1].lower() == "info")
-                                else parts[1:]) or "Aviso de teste"
+                                else parts[1:]) or "Test notice"
                 _hud(text, kind)
                 log(f"[AVISO] ({kind}) {text}"
                     + ("" if _HUD.get("hwnd") else " — janela do jogo ainda não encontrada"))
@@ -1903,5 +1912,5 @@ if __name__ == "__main__":
     d.launch()
     threading.Thread(target=command_loop, args=(d,), daemon=True).start()
     threading.Thread(target=_ap_messages_loop, daemon=True, name="ap-messages").start()
-    log("[CMD] consola de comandos ativa — escreve 'ajuda' para ver os comandos")
+    log("[CMD] consola de comandos ativa — type 'help' to list the commands")
     d.run()

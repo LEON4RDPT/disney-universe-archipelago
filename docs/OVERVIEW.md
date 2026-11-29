@@ -30,6 +30,9 @@ unless stated otherwise.
             ▼       │                             (corner notifications)
          data/checks.json, collectables.json  ──►  ap/bridge.py  ◄──►  Archipelago server
          data/inbox.json  ◄───────────────────────  (websocket)
+         data/ap_messages.jsonl ◄─────────────────  (server messages + warnings → overlay)
+
+         logs/<date_time>/events.txt, events_raw.txt, bridge.txt   (full logs, one folder per run)
 ```
 
 - **No file of the game is modified.** Everything happens in memory while the game runs as a
@@ -81,7 +84,9 @@ The build is unoptimised-ish and ships **MSVC RTTI**, so C++ class names are ava
 | `0x49900005` | MiniGame (challenge) | | `0x4990000B` | ContentStatusChanged (collectables) |
 | `0x49900007` | EnemySpawn | | `0x4990000C` | LevelCompleted |
 
-Stats (coins `0x61A00060`, kills `0x61A00001`) are read from `PlayerStats::Add`.
+Stats (coins `0x61A00060`, kills `0x61A00001`) can be read from `PlayerStats::Add`, but that
+breakpoint is **off by default** (`TRACK_STATS = False` in `client/events.py`): it fired on every
+coin and enemy, every breakpoint briefly stops the game, and no check depends on it.
 
 ## 4. Acting inside the game: code caves
 
@@ -130,14 +135,39 @@ WALL-E — Combo Meal.
 event's text if non-empty (otherwise a localisation id) and fills `UITask_System`, displayed by
 `UIControllerSystem`. Style `1` = one "OK" button. The dialog freezes the game until dismissed
 (`MWEventOnDialogueDismissed`, `0x89900015`). The mod builds an `EXWString` (`0x9A3770`) in the cave
-and posts the event — see `cmd_ola` / `_cave_dialog`.
+and posts the event — see `cmd_ola` / `_cave_dialog` (console command `hello`).
 
 **Corner overlay** — the game's `UIControllerNotifications` only shows timeline-authored HUD
 elements (no free text), so notifications use a separate borderless, click-through, transparent
 window (`client/overlay.py`, Tkinter) owned by the game window and glued to a corner of its client
-area. Messages expire after 15 s.
+area. Messages expire after 15 s. It shows:
 
-## 8. Supporting another build
+- **Archipelago messages that involve this slot** — the bridge turns the server's `PrintJSON`
+  packets into text (`X sent Y to Z (location)`, names from `GetDataPackage`) and appends them to
+  `data/ap_messages.jsonl`; a thread in the mod reads the new lines twice a second. Sent = yellow,
+  received = green.
+- **Warnings:** bridge connection state (can't reach server / refused — once per outage —,
+  connected, goal) and mod errors (rejected inbox items, failed calls).
+
+The old local notices (`Check: …`, `Received: World …`) are behind `HUD_LOCAL_NOTICES = False`, since
+the AP message already says the same thing.
+
+## 8. Console and logs
+
+| Launcher | Console shows |
+|---|---|
+| `runs\*_archipelago_logs.bat` (`DU_CONSOLE=checks`) | Archipelago messages (all players, like the AP client), warnings/errors, command responses |
+| `runs\*_all_logs.bat` | everything above + debug (ids/offsets, `[CHECK]`, `[AP]`, `[UNLOCK]`…), **without** gameplay lines (deaths, kills, coins, pickups, challenges, badges) |
+
+Everything — gameplay lines included — is always written to `logs/<date_time>/`: `events.txt` and
+`events_raw.txt` (mod), `bridge.txt` (bridge). The launcher sets `DU_LOG_STAMP` so both processes
+share one folder; old runs are never deleted.
+
+Test commands (typed in the console): `unlock|lock <world|costume|0xid>`, `status`, `costumes`,
+`price <id>`, `world_price [n]`, `money [n]`, `hello [pause]`, `notify [check|item|warn] <text>`,
+`help`. The old Portuguese names still work as aliases.
+
+## 9. Supporting another build
 
 What stays the same across builds: event object layout and type ids, stat/item/content ids, the
 affinity and Direct3D fixes. What changes: code addresses — they all live in `client/builds.py`.
@@ -149,7 +179,7 @@ affinity and Direct3D fixes. What changes: code addresses — they all live in `
 - `re/sigmatch.py` checks whether functions of one build exist in another (relocated operands are
   wildcarded). The 2024 build was recompiled, so 2011 signatures don't match.
 
-## 9. Reverse-engineering toolkit (`re/`)
+## 10. Reverse-engineering toolkit (`re/`)
 
 | Script | Purpose |
 |---|---|
