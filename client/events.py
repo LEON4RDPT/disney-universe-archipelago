@@ -134,6 +134,7 @@ def on_event(dbg, ctx):
         if _DLG["pause_pending"]:
             _DLG["pause_pending"] = False
             _REMOTE["queue"].append(("pause", False))
+        _progress_next()                  # páginas de progresso: a seguinte só depois do OK
         return
     if tid not in EVENT_TYPES:
         if tid is not None:
@@ -388,7 +389,11 @@ SCENARIO_END_LEVELS = {0x41400161: ("Pirates", 1),    # S1 L2 (chains 015f->0160
                        0x414003e5: ("LionKing", 2),    # LK S2 (AMOSTRA 2026-11-12: 03d9->03df->03e5->0580)
                        0x4140045d: ("LionKing", 3),    # LK S3 (AMOSTRA 2026-11-12: 0469->0463->045d->0580)
                        0x4140026b: ("Aladdin", 1),     # Aladdin S1 (AMOSTRA 2026-11-28: 0234->0270->026b->0580)
-                       0x4140033f: ("Aladdin", 2)}     # Aladdin S2 (AMOSTRA 2026-11-28: 02e8->02ee->033f->0580)
+                       0x4140033f: ("Aladdin", 2),     # Aladdin S2 (AMOSTRA 2026-11-28: 02e8->02ee->033f->0580)
+                       0x41400338: ("Aladdin", 3),     # Aladdin S3 (AMOSTRA 2026-11-29: 02de->0331->0338->0580)
+                       0x41400313: ("Walle", 1),       # Wall-E S1 (AMOSTRA 2026-12-02: 0307->030d->0313->0580)
+                       0x41400268: ("Walle", 2),       # Wall-E S2 (AMOSTRA 2026-12-02: 024d->0267->0268->0580)
+                       0x41400319: ("Walle", 3)}       # Wall-E S3 (AMOSTRA 2026-12-02: 026a->0269->0319->0580)
 LEVEL_CHAINS = {   # (mundo, cenário) -> [nó de conclusão, ...] por ordem de jogo; o NÍVEL
                    #   = posição+1 (o f0 de fim de cenário é o L3 — CHECKS §4/§7)
     ("lionking", 3): [0x41400469],   # semente: L1 concluído 14:39:30 antes de a cadeia arrancar
@@ -396,7 +401,11 @@ LEVEL_CHAINS = {   # (mundo, cenário) -> [nó de conclusão, ...] por ordem de 
     #   cenário começa a contar no nó errado (aconteceu no S2: 02ee foi dado como L1)
     ("aladdin", 1): [0x41400234, 0x41400270, 0x4140026B],
     ("aladdin", 2): [0x414002E8, 0x414002EE, 0x4140033F],
-    ("aladdin", 3): [0x414002DE],
+    ("aladdin", 3): [0x414002DE, 0x41400331, 0x41400338],   # AMOSTRA 2026-11-29
+    ("walle", 1): [0x41400307, 0x4140030D, 0x41400313],     # AMOSTRA 2026-12-02
+    ("walle", 2): [0x4140024D, 0x41400267, 0x41400268],     # AMOSTRA 2026-12-02
+    ("walle", 3): [0x4140026A, 0x41400269, 0x41400319],     # AMOSTRA 2026-12-02
+    ("monsters", 2): [0x41400457],                          # semente: S2 L1 (2026-12-05)
 }
 
 # --- colectáveis (FRASCOS) → data/collectables.json — CHECKS.md §8 ---
@@ -452,10 +461,18 @@ CURSOR_POS = {   # nó da cadeia -> (mundo, cenário a JOGAR); o NÍVEL vem do u
     0x414003D9: ("lionking", 2), 0x414003DF: ("lionking", 2), 0x414003E5: ("lionking", 2),  # S2 amostra 2026-11-12
     0x41400469: ("lionking", 3), 0x41400463: ("lionking", 3), 0x4140045D: ("lionking", 3),  # S3 amostra (0469->0463->045d->0580)
     0x414002CD: ("monsters", 1),
+    0x41400457: ("monsters", 2),   # S2 L1 (frascos 0x64d1c011/12/13, 2026-12-05)
+    0x414002E1: ("monsters", 3),   # S3 L1 — por analogia (3.ª entrada de WORLDS, como Aladdin/Wall-E)
     0x41400234: ("aladdin", 1),
     0x414002E8: ("aladdin", 2), 0x414002EE: ("aladdin", 2), 0x4140033F: ("aladdin", 2),  # S2 amostra 2026-11-28 (02e8->02ee->033f->0580)
     0x414002DE: ("aladdin", 3),    # S3 L1 (frasco 0x64d18013, 2026-11-28)
+    0x41400331: ("aladdin", 3), 0x41400338: ("aladdin", 3),  # S3 amostra 2026-11-29 (02de->0331->0338->0580)
     0x41400307: ("walle", 1),
+    0x4140030D: ("walle", 1), 0x41400313: ("walle", 1),  # S1 amostra 2026-12-02 (0307->030d->0313->0580)
+    0x4140024D: ("walle", 2),      # S2 L1 (frascos 0x64d14012/13, 2026-12-02)
+    0x41400267: ("walle", 2), 0x41400268: ("walle", 2),  # S2 amostra 2026-12-02 (024d->0267->0268->0580)
+    0x4140026A: ("walle", 3),      # S3 L1 — "próximo a desbloquear" no fim do S2 (2026-12-02)
+    0x41400269: ("walle", 3), 0x41400319: ("walle", 3),  # S3 amostra 2026-12-02 (026a->0269->0319->0580)
 }
 JAR_BASE_POS = {   # base do uid (cid & 0xFFFFF000) -> (mundo, cenário) — calibrada por amostra:
     # o UID MANDA (derrota cursors estaleiros); calibra na 1.ª amostra de cada base com o cursor.
@@ -469,7 +486,11 @@ JAR_BASE_POS = {   # base do uid (cid & 0xFFFFF000) -> (mundo, cenário) — cal
     0x64D18000: ("aladdin", 3),    # AMOSTRA 2026-11-28 (0x64d18013, S3L1 — nível 0x414002de; antes
                                    #   dado como S2 por engano). Aladdin: S1 13, S2 17, S3 18 — sem padrão +0x1000
     0x64D1B000: ("monsters", 1),   # AMOSTRA 2026-11-11 (0x64d1b012, S1L1 — nibble B)
+    0x64D1C000: ("monsters", 2),   # AMOSTRA 2026-12-05 (0x64d1c011/12/13, S2L1 — nível 0x41400457)
     0x64D16000: ("walle", 1),      # AMOSTRA 2026-11-11 (0x64d16013, S1L1 — nibble 6) — 6/6!
+    0x64D14000: ("walle", 2),      # AMOSTRA 2026-12-02 (0x64d14012/13, S2L1 — nível 0x4140024d).
+                                   #   Wall-E: S1 16, S2 14 — sem padrão +0x1000 (17/18 = Aladdin)
+    0x64D15000: ("walle", 3),      # AMOSTRA 2026-12-02 (0x64d15011/12/13, S3L1 — nível 0x4140026a)
 }
 
 def _is_jar(cid):
@@ -623,6 +644,7 @@ _inbox_sig = None            # (mtime_ns, size) — só rele o inbox quando muda
 # após `game started`, 10157 moedas perdidas). Sinal de "perfil carregado" = 1.ª leitura do cadeado
 # pela UI (on_lock_check, lista de mundos/loja) — em todas as sessões chega 45-70 s após o arranque.
 _PROFILE_READY = [False]
+SHOW_PROGRESS_ON_MENU = True     # mostra as páginas de progresso ao chegar ao menu (cmd `progress`)
 _coins_deferred_logged = [False]
 
 def _mark_profile_ready():
@@ -632,6 +654,9 @@ def _mark_profile_ready():
     _PROFILE_READY[0] = True
     _inbox_sig = None            # força reler o inbox: pode ter moedas adiadas à espera
     log("[AP] perfil carregado (UI do cadeado) — moedas do Archipelago já podem ser aplicadas")
+    dbg = _HUD.get("dbg")
+    if dbg is not None and SHOW_PROGRESS_ON_MENU:
+        cmd_progress(dbg, auto=True)      # páginas de checks em falta (mundos / costumes)
 
 def _apply_inbox_entry(dbg, e):
     """Aplica UMA entrada do inbox; devolve mensagem de erro ou None."""
@@ -989,6 +1014,8 @@ def on_lock_check(dbg, ctx):           # bp no "call sub_492CA0" do widget/gate
     if cid is None:
         return False
     state = _state_via_map(dbg, ctx.Ecx, cid)
+    if _is_costume(cid) and state in (0, 1, "sem item"):
+        _COSTUME_STATE[cid] = state     # último estado visto pela UI — p/ o aviso da loja
     key = (ctx.Eip, cid, state)
     if key in _UISTATE_SEEN:            # a UI repete a ~30 Hz — log só na primeira vez/por mudança
         return False
@@ -1134,14 +1161,64 @@ def on_scenary_end(dbg, ctx):      # thiscall: ECX = objeto (id actual em this+0
 
 # --- gate de compra (COSTUMES.md §5) ---
 _AFFORD_REPORTED = set()
+# --- estado do costume na loja: ao seleccionar um costume mostra "Can buy / Already bought /
+# Cannot buy" (log + overlay). O uid seleccionado vem do mesmo bp do "pode-comprar?" (30 Hz) —
+# só reage quando a selecção MUDA. Estado (comprado?) = o último que a UI leu (on_lock_check).
+SHOW_COSTUME_STATUS = True
+_COSTUME_STATE = {}                 # uid -> 0 (aberto) | 1 (fechado) | "sem item"
+_SHOP_SEL = {"uid": None}
+
+def _live_costume_state(uid):
+    """Estado actual do costume nos managers do jogo (0 = desbloqueado/comprado) ou None."""
+    dbg = _HUD.get("dbg")
+    if dbg is None:
+        return None
+    for item in _content_items(dbg, uid):
+        st = dbg.read(item + 0x10, 1)
+        if st:
+            return st[0]
+    return None
+
+def _costume_status(uid):
+    live = _live_costume_state(uid)
+    if live is not None:
+        _COSTUME_STATE[uid] = live
+    if _COSTUME_STATE.get(uid) == 0:
+        return "Already bought", "item"
+    if uid in PURCHASE_IDS or uid in AUTO_OWN_COSTUMES or not GATE_COSTUME_PURCHASE:
+        return "Can buy", "check"
+    return "Cannot buy (not received from Archipelago)", "warn"
+
+def _shop_selection(uid, shop_site):
+    if not SHOW_COSTUME_STATUS or uid == _SHOP_SEL["uid"]:
+        return
+    if not _is_costume(uid):
+        if shop_site:                   # loja sem selecção (0xFFFFFFFF) — volta a avisar depois
+            _SHOP_SEL["uid"] = None
+        return
+    _SHOP_SEL["uid"] = uid
+    txt, kind = _costume_status(uid)
+    name = next((n for n, v in COSTUMES.items() if v == uid), None)
+    shown = name.replace("_", " ").title() if name else f"{uid:#010x}"
+    log(f"[LOJA] {uid:#010x}{_label(uid)} — {txt} (estado UI: {_COSTUME_STATE.get(uid, '?')})")
+    _hud(f"{shown}: {txt}", kind)
+
+def on_costume_menu(dbg, ctx):        # 0x62EAD4 (mapa/loja): EDI = CostumeInfo mostrado, uid em +8
+    try:
+        info = ctx.Edi
+        uid = dbg.u32(info + 8) if info else None
+        _shop_selection(uid if _is_costume(uid) else None, True)
+    except Exception as e:
+        raw(f"LOJA erro {e!r}")
+    return False
 
 def on_afford_check(dbg, ctx):      # "pode-comprar?" a MEIO — o uid já vem nos registos do jogo:
     # sub_630370 (loja): EAX = uid em 0x6303ED (0xFFFFFFFF = sem selecção);
     # sub_5187A0 (widget): ECX = uid em 0x5187D1. Sem reproduzir leituras — a versão anterior
     # (entrada + mapa reproduzido) dava uid=? a 30 Hz (stack/chave vazia no render) e nunca bloqueava.
+    uid = next((r for r in (ctx.Eax, ctx.Ecx) if _uid_like(r)), None)
     if not GATE_COSTUME_PURCHASE and not GATE_WORLD_PURCHASE:
         return False
-    uid = next((r for r in (ctx.Eax, ctx.Ecx) if _uid_like(r)), None)
     if uid is None or not _purchase_denied(uid):
         return False
     if uid not in _AFFORD_REPORTED:         # este bp dispara a ~30 Hz — loga 1× por uid
@@ -1257,7 +1334,11 @@ def _hud(text, kind="info"):
             hwnd = overlay.find_game_window(getattr(dbg, "pid", 0))
         if hwnd:
             _HUD["hwnd"] = hwnd
-            overlay.notify(hwnd, text, kind)
+        else:
+            # janela do jogo ainda não existe (ex.: "connected as" da ponte ao arranque) — a mensagem
+            # fica em espera no overlay e aparece quando a janela for encontrada (antes perdia-se)
+            overlay.set_window_finder(lambda: dbg.hwnd or overlay.find_game_window(getattr(dbg, "pid", 0)))
+        overlay.notify(hwnd, text, kind)
     except Exception as e:
         raw(f"overlay error: {e!r}")
 
@@ -1274,11 +1355,12 @@ def _hud_local(text, kind="info"):
 # {"text", "kind"} a data/ap_messages.jsonl; esta thread lê só as linhas novas (2x/s)
 AP_MESSAGES_PATH = os.path.join(os.path.dirname(HERE), "data", "ap_messages.jsonl")
 
+_AP_MSG_START = time.time()     # arranque do mod: mensagens com "ts" até 30 s antes ainda contam
+
 def _ap_messages_loop():
-    try:
-        pos = os.path.getsize(AP_MESSAGES_PATH)        # não repetir mensagens antigas
-    except OSError:
-        pos = 0
+    # 1.ª leitura: do início do ficheiro, mas só as linhas com "ts" recente — a ponte arranca ao
+    # mesmo tempo que o jogo e o "connected as" era escrito ANTES de o mod ler o tamanho (perdia-se)
+    pos, first = 0, True
     while True:
         time.sleep(0.5)
         try:
@@ -1299,9 +1381,13 @@ def _ap_messages_loop():
         if end < 0:
             continue
         pos += end + 1
-        for ln in chunk[:end].splitlines():
+        lines, first = chunk[:end].splitlines(), False if first else None
+        for ln in lines:
             try:
                 m = json.loads(ln.decode("utf-8"))
+                if first is False and not (isinstance(m.get("ts"), (int, float))
+                                           and m["ts"] >= _AP_MSG_START - 30):
+                    continue                           # mensagem antiga (de outra sessão)
                 _hud(m["text"], m.get("kind", "info"))
             except (ValueError, KeyError, TypeError):
                 pass
@@ -1569,18 +1655,19 @@ def restore_unlocks(dbg):
             + ", ".join(f"{c:#010x}" for c in costumes))
         for c in costumes:
             cmd_unlock(dbg, f"{c:#010x}")
+    _resolve_mapped_pendings()   # frascos pendentes de sessões anteriores cuja base já está mapeada
 
 # --- comandos da consola (desbloqueio dirigido pelo utilizador) ---
 # escreve-se na mesma consola onde corre o log; correm noutra thread e só usam
 # read/write de memória (WriteProcessMemory é seguro com o jogo a correr)
 HELP = ("commands: unlock|lock <world | name | 0xid> | status | costumes | price <id> | "
-        "world_price [n] | money [n] | hello [pause] | notify [check|item|warn|other|player] <text> | help   "
+        "world_price [n] | money [n] | progress | hello [pause] | notify [check|item|warn|other|player] <text> | help   "
         "(e.g.: unlock pirates, unlock jack_sparrow, world_price 50000)")
 # nomes em INGLÊS (principais) -> nome interno do comando; os nomes antigos em português
 # (desbloquear, estados, preco, dinheiro, ola, aviso, ajuda...) continuam a funcionar
 ALIASES = {"unlock": "desbloquear", "lock": "bloquear", "status": "estados", "help": "ajuda",
            "?": "ajuda", "price": "preco", "world_price": "preco_mundo", "money": "dinheiro",
-           "hello": "ola", "notify": "aviso"}
+           "hello": "ola", "notify": "aviso", "progresso": "progress"}
 WORLD_ALIASES = {"pirates": "piratas", "wall-e": "walle", "lion_king": "lionking"}  # nome EN -> chave interna
 
 _WORLDS_EN = [{"piratas": "pirates"}.get(w, w) for w in WORLDS]   # nomes mostrados nas mensagens
@@ -1803,6 +1890,102 @@ def cmd_ola(dbg, text="Hello!", pause=False):
     _REMOTE["queue"].append(("dialog", text, pause))
     log("[DIALOGO] diálogo enfileirado — aparece na próxima consulta da UI (menu ou jogo)")
 
+# --- páginas de progresso no diálogo nativo (menu principal) ---
+# Ao carregar o perfil (1.ª leitura do cadeado = menu/lista de mundos) mostra 2+ páginas em inglês:
+# checks em falta por mundo e checks de costume em falta. Uma página de cada vez: a seguinte só é
+# enfileirada quando o jogador fecha a anterior (EV_DIALOGUE_DISMISSED). Fonte: locations.json do
+# APWorld + checks.json/collectables.json locais + data/ap_checked.json (escrito pela ponte, inclui
+# o que o servidor já marcou). Comando da consola: `progress`.
+AP_LOCATIONS_PATH = os.path.join(ROOT, "apworld", "disneyuniverse", "data", "locations.json")
+AP_CHECKED_PATH = os.path.join(ROOT, "data", "ap_checked.json")
+PROGRESS_PAGE_CHARS = 420           # texto por página de costumes (a caixa é pequena)
+_PROGRESS = {"pages": [], "shown": False}
+
+def _done_location_names():
+    """Nomes das locations já feitas (local + servidor)."""
+    done = set(_json_read(CHECKS_PATH, "CHECKS").get("checks", {}))
+    for key, meta in _json_read(COLLECTABLES_PATH, "CHECKS").items():
+        parts = key.split(".")
+        if not isinstance(meta, dict) or not meta.get("obtido_em") or len(parts) != 4:
+            continue
+        wk = parts[0]
+        pt = next((k for k, v in CHECK_WORLD_KEY.items() if v == wk), wk)
+        tok = WORLD_TOKEN.get(pt)
+        if tok:
+            done.add(f"Check_{tok}_{parts[1].capitalize()}_{parts[2].capitalize()}_"
+                     f"{parts[3].capitalize()}")
+    srv = _json_read(AP_CHECKED_PATH, "PROGRESS").get("checked_names", [])
+    done.update(n for n in srv if isinstance(n, str))
+    return done
+
+def _progress_pages():
+    locs = _json_read(AP_LOCATIONS_PATH, "PROGRESS").get("locations", [])
+    if not locs:
+        return []
+    done = _done_location_names()
+    tok_name = {v: _hud_name(k) for k, v in WORLD_TOKEN.items()}
+    lines, left_total = [], 0
+    for tok in WORLD_TOKEN.values():
+        mine = [e for e in locs if e.get("world") == tok]
+        left = [e for e in mine if e["name"] not in done]
+        left_total += len(left)
+        jars = sum(1 for e in left if e["kind"] == "jar")
+        lv = sum(1 for e in left if e["kind"] in ("level", "scenario"))
+        lines.append(f"{tok_name.get(tok, tok)}: {len(left)}/{len(mine)} left"
+                     + (f" ({lv} levels, {jars} collectables)" if left else " - done!"))
+    page1 = "Archipelago - World checks left: " + str(left_total) + "\n\n" + "\n".join(lines)
+    cost = {}
+    for e in locs:
+        if e.get("kind") == "costume":
+            c = cost.setdefault(e["alias"], [0, 0])
+            c[0] += 1
+            c[1] += e["name"] not in done
+    left_c = sum(v[1] for v in cost.values())
+    total_c = sum(v[0] for v in cost.values())
+    pend = sorted((a for a, v in cost.items() if v[1]), key=lambda a: (-cost[a][1], a))
+    items = [f"{a.replace('_', ' ').title()}: {cost[a][1]}" for a in pend]
+    head = (f"Archipelago - Costume checks left: {left_c}/{total_c} "
+            f"({len(pend)} costumes)")
+    chunks, cur = [], ""
+    for it in items:
+        if cur and len(cur) + len(it) + 2 > PROGRESS_PAGE_CHARS:
+            chunks.append(cur)
+            cur = ""
+        cur = f"{cur}, {it}" if cur else it
+    if cur:
+        chunks.append(cur)
+    pages = [page1]
+    if not chunks:
+        pages.append(head + "\n\nAll costume checks done!")
+    for i, ch in enumerate(chunks):
+        n = f" [{i + 1}/{len(chunks)}]" if len(chunks) > 1 else ""
+        pages.append(head + n + "\n(level-ups left per costume)\n\n" + ch)
+    return pages
+
+def _progress_next():
+    """Enfileira a próxima página (se houver)."""
+    if _PROGRESS["pages"]:
+        _REMOTE["queue"].append(("dialog", _PROGRESS["pages"].pop(0), False))
+
+def cmd_progress(dbg, auto=False):
+    if not dbg.build.get("dlg_event_ctor"):
+        log("[PROGRESSO] endereços do diálogo indisponíveis nesta build")
+        return
+    if auto and _PROGRESS["shown"]:
+        return
+    _PROGRESS["shown"] = True
+    try:
+        pages = _progress_pages()
+    except Exception as e:          # nunca deixar isto afectar o arranque
+        log(f"[PROGRESSO] erro a calcular ({e!r})")
+        return
+    if not pages:
+        log("[PROGRESSO] locations.json do APWorld não encontrado — sem páginas")
+        return
+    _PROGRESS["pages"] = pages
+    log(f"[PROGRESSO] {len(pages)} página(s) de progresso enfileirada(s)")
+    _progress_next()
+
 def cmd_dinheiro(dbg, amount=MONEY_DEFAULT):
     """DEBUG/testes: soma `amount` à carteira (stat 0x60400000) pelo mesmo caminho do
     "Get Rich Quick!" do próprio jogo — só muda o valor e o clamp. Ver docs/COSTUMES.md §5."""
@@ -1858,6 +2041,8 @@ def command_loop(dbg):
                 else:
                     amount = MONEY_DEFAULT
                 cmd_dinheiro(dbg, amount)
+            elif cmd == "progress":
+                cmd_progress(dbg)
             elif cmd == "ola":
                 cmd_ola(dbg, pause=len(parts) > 1 and parts[1].lower() in ("pause", "pausa"))
             elif cmd == "aviso":         # TESTE do overlay: aviso [check|item|warn|other|player] <texto>
@@ -1889,6 +2074,7 @@ def install(dbg):
                     ("scenary_end", on_scenary_end),           # sensor de fim de cenário (checks)
                     ("afford_check", on_afford_check),         # gate de compra: pode-comprar? (loja)
                     ("afford_check_widget", on_afford_check),  #   + widget genérico
+                    ("costume_menu_sel", on_costume_menu),     # menu de fantasias: costume destacado
                     ("purchase_gate", on_purchase_commit),     # gate de compra: antes do débito
                     ("world_purchase_gate", on_world_purchase)):  # gate de compra de MUNDOS
         if b.get(key):
@@ -1906,8 +2092,11 @@ def install(dbg):
 
 if __name__ == "__main__":
     # DU_WINDOWED=0 (runs\fullscreen_*.bat) => nao forcar janela: o jogo usa o modo proprio (fullscreen)
-    windowed = os.environ.get("DU_WINDOWED", "1").lower() not in ("0", "false", "no")
-    d = Debugger(cores=4, windowed=windowed, log=log)
+    # DU_WINDOWED=borderless => "fullscreen" sem bordas (janela do tamanho do ecrã): o overlay funciona
+    mode = os.environ.get("DU_WINDOWED", "1").lower()
+    borderless = mode in ("borderless", "2")
+    windowed = borderless or mode not in ("0", "false", "no")
+    d = Debugger(cores=4, windowed=windowed, log=log, borderless=borderless)
     d.on_game_ready = install
     d.launch()
     threading.Thread(target=command_loop, args=(d,), daemon=True).start()

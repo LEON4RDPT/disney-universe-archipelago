@@ -68,6 +68,10 @@ BUILDS = {
                                         #   (0xFFFFFFFF = sem selecção); saltar para 0x6304AB
                                         #   com Ebx=0 (epílogo põe al=0) e Esp=Ebp-0x18
         "afford_check_epilogue": 0x6304AB,
+        "costume_menu_sel": 0x62EAD4,  # UIControllerCostumeManager::update (sub_62E980, vtable
+                                        #   0xBC3350[7]), logo após sub_630BB0(tile, this+0x42C):
+                                        #   EDI = CostumeInfo do costume mostrado no tile (0 = nenhum),
+                                        #   uid em [EDI+8] (igual ao commit sub_62E630) — só observar
         "afford_check_widget": 0x5187D1,  # meio de sub_5187A0 (widget genérico): ECX = uid
         "afford_check_widget_epilogue": 0x5187E7,  #   (sem frame pointer — pops comem os
                                         #   registos guardados; ESP fica como está)

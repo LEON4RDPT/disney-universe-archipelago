@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================================
 rem  Disney Universe - Archipelago mod: fullscreen, all logs
-rem    window : game's own fullscreen mode (overlay may not be visible)
+rem    window : borderless fullscreen (screen-sized window, overlay works; DU_WINDOWED=0 = exclusive)
 rem    console: debug/offsets + Archipelago messages (no deaths/kills/coins spam)
 rem  Starts the Archipelago bridge (background, same console) and the game.
 rem  Server / slot / password / game folder: runs\server.txt
@@ -60,7 +60,7 @@ if defined PASSWORD (
 
 rem --- mod + game: foreground ---
 set "DU_GAME_DIR=!GAME_DIR!"
-set "DU_WINDOWED=0"
+set "DU_WINDOWED=borderless"
 set "DU_CONSOLE="
 python -I client\events.py
 

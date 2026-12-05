@@ -96,7 +96,8 @@ def to_game(text, kind="info"):
     """Mostra `text` no overlay do jogo (o mod lê data/ap_messages.jsonl)."""
     try:
         with open(AP_MESSAGES_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"text": text, "kind": kind}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"text": text, "kind": kind, "ts": round(time.time(), 2)},
+                               ensure_ascii=False) + "\n")
     except OSError:
         pass
 
@@ -113,6 +114,16 @@ JAR_TO_ID = {(e["world"], e["scen"], e["level"], e["jar"]): e["id"]
              for e in LOC if e["kind"] == "jar"}
 TOTAL_LOCATIONS = len(LOC)
 WORLD_ITEM_IDS = {e["id"] for e in ITEMS if e["kind"] == "world"}
+
+
+AP_CHECKED_PATH = os.path.join(DATA, "ap_checked.json")   # p/ o mod: páginas de progresso no menu
+
+
+def write_server_checked(ids):
+    """Nomes das locations já marcadas no servidor -> data/ap_checked.json (lido pelo mod)."""
+    names = sorted(n for n, i in NAME_TO_ID.items() if i in ids)
+    _write_json(AP_CHECKED_PATH, {"version": 1, "checked_names": names,
+                                  "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
 
 
 def local_checks():
@@ -324,6 +335,7 @@ class Bridge:
                     f"{'all_worlds' if self.goal == 0 else 'all_checks'}; "
                     f"{len(self.checked)}/{TOTAL_LOCATIONS} ja feitos", alert=True)
                 to_game(f"Archipelago: connected as {self.slot}", "item")
+                write_server_checked(self.checked)
                 _conn_warned[0] = False
                 await self.flush_checks()
             elif cmd == "ReceivedItems":
@@ -343,6 +355,9 @@ class Bridge:
             elif cmd == "RoomUpdate":
                 if "players" in p:
                     await self.on_players(p)
+                if p.get("checked_locations") and self.connected:
+                    self.checked.update(p["checked_locations"])
+                    write_server_checked(self.checked | self.sent)
             elif cmd == "DataPackage":
                 for game, pkg in ((p.get("data") or {}).get("games") or {}).items():
                     self.item_names[game] = {v: k for k, v in
@@ -422,6 +437,7 @@ class Bridge:
             return
         await self.send({"cmd": "LocationChecks", "locations": news})
         self.sent.update(news)
+        write_server_checked(self.checked | self.sent)
         names = [n for n, i in NAME_TO_ID.items() if i in set(news)]
         log(f"{len(news)} check(s) enviada(s): " + ", ".join(sorted(names)[:5])
             + (" ..." if len(names) > 5 else ""))

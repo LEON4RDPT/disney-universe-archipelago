@@ -79,3 +79,16 @@ Validado 2026-11-28: `hello` mostra o diálogo no menu e em nível (no nível co
 o despacho é feito a partir do BP de `event_post` só quando o 1.º da fila é diálogo/pausa. `RequestPauseGame` sem efeito no PC.
 `UIControllerNotifications` (vtable `0xBC5AAC`, update `0x644560`) lê `UITask_Timeline` (`0x65DB60`): elementos de HUD
 da timeline dos níveis, sem texto livre — por isso os avisos de checks usam um overlay externo (`client/overlay.py`, comando `notify`).
+
+## Menu de costumes / loja (build 2024, validado 2026-12-05)
+`UIControllerCostumeManager` (vtable `0xBC3350`, update = vtable[7] `sub_62E980`) trata as abas World e Costumes.
+Topo da pilha de selecção (`this+0x308/0x30C`, item via `sub_473880(this+0x310, idx)`) = tile do mundo (`0x624…`).
+Costume mostrado = `sub_630BB0(&out, tile, [this+0x42C])` → `CostumeInfo*`, **uid em `+8`** (mesma leitura do commit
+de compra `sub_62E630`). Hook do mod: `0x62EAD4` (EDI = CostumeInfo) → aviso "Can buy / Already bought / Cannot buy"
+(`[LOJA]` na log + overlay). O "pode-comprar?" `sub_630370` (0x6303ED) só corre para tiles, não para costumes.
+
+## Fullscreen / overlay
+`runs\fullscreen_*.bat` usam `DU_WINDOWED=borderless` (janela popup do tamanho do monitor; D3D em modo janela).
+O fullscreen exclusivo (`DU_WINDOWED=0`) minimiza o jogo quando o overlay aparece. Overlay: topmost só com o jogo em
+1.º plano, devolve o foco ao jogo, relógio das mensagens pára com o jogo minimizado, mensagens anteriores à janela
+ficam em espera (a ponte põe `ts` em `data/ap_messages.jsonl`).

@@ -21,11 +21,19 @@ COLORS = {"info": "#ffffff", "check": "#ffd34d", "item": "#7fe08a", "warn": "#ff
 u32 = ctypes.WinDLL("user32", use_last_error=True)
 _set_ptr = getattr(u32, "SetWindowLongPtrW", u32.SetWindowLongW)   # Python 64-bit: versão Ptr
 _set_ptr.argtypes, _set_ptr.restype = [w.HWND, ctypes.c_int, ctypes.c_ssize_t], ctypes.c_ssize_t
+u32.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
+u32.GetForegroundWindow.restype = w.HWND
 GWL_EXSTYLE, GWLP_HWNDPARENT = -20, -8
+HWND_TOPMOST, HWND_NOTOPMOST = w.HWND(-1), w.HWND(-2)
+SWP_ZONLY = 0x0001 | 0x0002 | 0x0010      # NOSIZE | NOMOVE | NOACTIVATE
 WS_EX_LAYERED, WS_EX_TRANSPARENT = 0x80000, 0x20
 WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x80, 0x8000000
 
 _q = queue.Queue()
+_finder = [None]         # callable -> hwnd do jogo (quando a 1.ª mensagem chega antes da janela)
+
+def set_window_finder(fn):
+    _finder[0] = fn
 _started = threading.Lock()
 _thread = [None]
 
@@ -69,7 +77,7 @@ def _run():
     frame = tk.Frame(root, bg=KEY)
     frame.pack(fill="both", expand=True)
     msgs = []                                   # [(t_expira, kind, texto)]
-    state = {"hwnd": None, "styled": False, "owner": None}
+    state = {"hwnd": None, "styled": False, "owner": None, "last": time.monotonic(), "top": False}
 
     def style():
         h = u32.GetParent(root.winfo_id()) or root.winfo_id()
@@ -98,14 +106,24 @@ def _run():
             del msgs[:-MAX_LINES]
             changed = True
         now = time.monotonic()
+        dt, state["last"] = now - state["last"], now
+        hwnd = state["hwnd"]
+        if not hwnd and _finder[0] and now >= state.get("next_find", 0):
+            state["next_find"] = now + 1.0             # procura no máx. 1x/s
+            try:
+                hwnd = state["hwnd"] = _finder[0]() or None
+            except Exception:
+                hwnd = None
+        rect = hwnd and u32.IsWindow(hwnd) and not u32.IsIconic(hwnd) and _client_rect(hwnd)
+        if msgs and not rect:
+            # jogo minimizado/sem janela: o relógio das mensagens PARA — não expiram sem serem vistas
+            msgs[:] = [(t + dt, k, x) for t, k, x in msgs]
         alive = [m for m in msgs if m[0] > now]
         if len(alive) != len(msgs):
             msgs[:] = alive
             changed = True
         if changed:
             rebuild()
-        hwnd = state["hwnd"]
-        rect = hwnd and u32.IsWindow(hwnd) and not u32.IsIconic(hwnd) and _client_rect(hwnd)
         if msgs and rect:
             if not state["styled"]:
                 root.deiconify(); root.update_idletasks(); style()
@@ -120,6 +138,20 @@ def _run():
             root.geometry(f"{WIDTH}x{hh}+{x}+{y}")
             if root.state() == "withdrawn":
                 root.deiconify()
+            if u32.GetForegroundWindow() == state["frame"]:
+                # o deiconify do Tk ACTIVA a janela (apesar de NOACTIVATE): o foco volta ao jogo —
+                # sem isto o jogo perde o teclado e, em fullscreen exclusivo, minimiza
+                u32.SetForegroundWindow(hwnd)
+            # fullscreen (borderless/exclusivo): o jogo fica "sempre no topo" e tapa a janela dona →
+            # overlay TOPMOST enquanto o jogo está em 1.º plano; sai do topo ao mudar de app
+            fg = u32.GetForegroundWindow()
+            want = bool(fg) and fg in (hwnd, state["frame"])
+            # posição + ordem aplicadas DIRECTAMENTE (o geometry do Tk às vezes não chega à janela
+            # exterior e ela ficava em 0,0); sem SWP_NOZORDER só quando muda o "topmost"
+            flags = 0x0010 | (0 if want or state["top"] else 0x0004)   # NOACTIVATE [| NOZORDER]
+            u32.SetWindowPos(state["frame"], HWND_TOPMOST if want else HWND_NOTOPMOST,
+                             x, y, WIDTH, hh, flags)
+            state["top"] = want
         elif root.state() != "withdrawn":
             root.withdraw()
         root.after(100, tick)
