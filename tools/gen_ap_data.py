@@ -2,7 +2,7 @@
 
 Fonte única de nomenclatura (mod + APWorld leem o mesmo JSON):
   apworld/disneyuniverse/data/locations.json  — 441 locations (nome/param/região/id)
-  apworld/disneyuniverse/data/items.json      — 59 items (nome/classificação/params/id)
+  apworld/disneyuniverse/data/items.json      — 62 items (nome/classificação/params/id)
 
 Correr depois de mudar COSTUMES/WORLDS/WORLD_TOKEN ou o padrão de nomes (CHECKS.md):
   python tools\\gen_ap_data.py
@@ -76,13 +76,25 @@ def gen_items():
     for pt, token in events.WORLD_TOKEN.items():              # progressão (regras planas)
         out.append({"name": f"World_{token}", "class": "progression", "kind": "world", "param": pt})
     for alias in sorted(events.COSTUMES):                     # possibilidade de compra
-        out.append({"name": f"Costume_{alias}", "class": "useful", "kind": "costume", "param": alias})
+        v = events.COSTUMES[alias]
+        ids = {v} if isinstance(v, int) else set(v)
+        if ids & set(events.AUTO_OWN_COSTUMES):               # já vem desbloqueado de fábrica:
+            out.append({"name": f"Costume_{alias}", "class": "useful", "kind": "costume",
+                        "param": alias, "starts_owned": True})  #   os level-ups não precisam do item
+        else:                                                 # progressão: os level-ups precisam dele
+            out.append({"name": f"Costume_{alias}", "class": "progression", "kind": "costume",
+                        "param": alias})
     for qty in (100, 250, 500, 1000, 2500):                   # filler (CHECKS §6)
         out.append({"name": f"Coins_{qty}", "class": "filler", "kind": "coins", "qty": qty})
-    out.append({"name": "Coins_Random", "class": "filler", "kind": "coins", "random": [100, 2500]})
+    out.append({"name": "Coins_Random", "class": "filler", "kind": "coins", "random": [50, 250]})
     out.append({"name": "Coins_Jackpot", "class": "filler", "kind": "coins", "qty": 10000})
     out.append({"name": "Nada", "class": "filler", "kind": "nothing"})
-    assert len(out) == 59, f"esperados 59, obtidos {len(out)}"
+    # traps — SEMPRE no fim: os ids dos itens anteriores não mudam entre versões
+    out.append({"name": "Trap_Monsters", "class": "trap", "kind": "trap", "param": "monsters"})
+    # efeitos em jogo (esperam por um nível): estrela de level up e powerup aleatório
+    out.append({"name": "Level_Up_Star", "class": "filler", "kind": "pickup", "param": "star"})
+    out.append({"name": "Random_PowerUp", "class": "filler", "kind": "pickup", "param": "powerup"})
+    assert len(out) == 62, f"esperados 62, obtidos {len(out)}"
     names = [e["name"] for e in out]
     assert len(set(names)) == len(names), "nomes de item duplicados"
     for i, e in enumerate(out, start=1):

@@ -163,5 +163,5 @@ if __name__ == "__main__":       # teste isolado: python -I client\overlay.py <h
     import sys
     h = int(sys.argv[1]) if len(sys.argv) > 1 else u32.GetForegroundWindow()
     for i, k in enumerate(("info", "check", "item", "warn")):
-        notify(h, f"Mensagem de teste {i + 1} ({k})", k)
+        notify(h, f"Test message {i + 1} ({k})", k)
     time.sleep(LIFETIME + 2)

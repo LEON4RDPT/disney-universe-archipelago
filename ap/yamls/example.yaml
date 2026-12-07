@@ -1,5 +1,12 @@
 name: YourSlotName
 game: Disney Universe
 Disney Universe:
-  # all_worlds: receive the 6 worlds | all_checks: send all 441 checks
-  goal: all_worlds
+  # goal: finish every scenario and level of the 6 worlds on second try (72 checks)
+  # costumes_in_goal: true -> the goal also needs every costume level-up (135 checks)
+  costumes_in_goal: false
+  # monster_traps: how many Trap_Monsters items (0-150, they take the place of stars and power-ups); each one spawns a pack
+  # of enemies around you when received inside a level (ignored outside a level)
+  monster_traps: 50
+  # death_link: true -> when another DeathLink player dies you die too (only inside a level),
+  # and your deaths are sent to them
+  death_link: false

@@ -92,3 +92,22 @@ de compra `sub_62E630`). Hook do mod: `0x62EAD4` (EDI = CostumeInfo) → aviso "
 O fullscreen exclusivo (`DU_WINDOWED=0`) minimiza o jogo quando o overlay aparece. Overlay: topmost só com o jogo em
 1.º plano, devolve o foco ao jogo, relógio das mensagens pára com o jogo minimizado, mensagens anteriores à janela
 ficam em espera (a ponte põe `ts` em `data/ap_messages.jsonl`).
+
+## Traps / itens em jogo (build 2024, IDA 2026-12-07 — comandos de TESTE)
+
+- **Comandos de debug do próprio jogo** (registo `sub_A8B810`/`sub_A8BA30`): `End Level` `0x4FC9C0`
+  (cdecl, sem args; recusa o hub `0x61700006/07/2A`), `Set Weapon 1..4` → `sub_5DD770(nível)` (stdcall;
+  escreve as stats `0x60400020/21` do jogador 0 e chama `sub_46DFC0` → `WeaponUpgraded`).
+- **Jogador:** `[[0xD4D1A0]]` = jogador 0 (`sub_A25B80`), `+0x30` = entidade do personagem (`sub_A26DE0`);
+  posição das entidades em `+0xE4/+0xE8/+0xEC`. Nível actual: `[0xD4E698]` (`0x617xxxxx`).
+- **Pickups:** `sub_5CF8B0(defId, qtd, &pos, &vel, f32, u8, u32, f32)` stdcall `retn 20h` (dispara
+  `PickupSpawned`). Registo `0xD5C7D8` (`sub_68A4C0`: `+0x20` array 12 B `{id, obj, next}` ordenado, `+0x24` n);
+  `def+0x30` = item. **Estrela = `0x48100058`** → item `0x60400020` (nos logs, todo o `WeaponUpgraded` vem logo
+  a seguir a um `PickupCollected ... 0x60400020`). Moeda `0x48100017` → `0x60400000`. Powerups = defs das
+  classes `DefPickupPowerUpNode` `0xBB97B0`, `…SkullNode` `0xBB96F0`, `…FairyNode` `0xBB9750`, `…TeethNode` `0xBB9690`.
+- **Inimigos:** `EnemySpawner::Spawn` = `sub_4D7C00` thiscall `(origem, EnemySpawnPosition, ptr|0, idx)` `retn 10h`
+  (dispara `EnemySpawn`). Spawner do nível = id `0x61E00000` na tabela `[0xD5DC84]`/`[0xD5DC88]` (8 B `{id, obj}`);
+  `+0xC`/`+0x10` = pontos de spawn (posição em `+0xE4`). Origem = `SpawnableObject` (vtable `0xBBEA5C`, 16 B):
+  `+8` def do inimigo (ref; o dtor `sub_603340` liberta-a), `+0xC` nó `EnemySpawnTemplate`. Modelo: o handler
+  `SpawnEnemy` do template (`sub_4D8E60`). O tipo vem da def (`[origem+8]`), que o template tira do registo
+  `0xD4D210` pelo id em `node+0x210`. A tabela de nomes de debug (`[0xC46574]`) está vazia nesta build.
