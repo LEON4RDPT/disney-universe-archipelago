@@ -1,8 +1,8 @@
 @echo off
 rem ============================================================================
 rem  Disney Universe - Archipelago mod: fullscreen, all logs
-rem    window : game's own fullscreen mode (overlay may not be visible)
-rem    console: every event (deaths, coins, debug...)
+rem    window : borderless fullscreen (screen-sized window, overlay works; DU_WINDOWED=0 = exclusive)
+rem    console: debug/offsets + Archipelago messages (no deaths/kills/coins spam)
 rem  Starts the Archipelago bridge (background, same console) and the game.
 rem  Server / slot / password / game folder: runs\server.txt
 rem  Closing the game also stops the bridge.
@@ -44,6 +44,13 @@ echo.
 rem stop a bridge left running by a previous session
 call :stop_bridge
 
+rem --- console mode (read by the bridge too, so set before it starts) ---
+set "DU_CONSOLE="
+
+rem --- logs: new folder per run, logs\<date_time>\ (shared by the mod and the bridge) ---
+for /f "delims=" %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd_HH-mm-ss"') do set "DU_LOG_STAMP=%%T"
+echo Logs:   logs\!DU_LOG_STAMP!\
+
 rem --- Archipelago bridge: background, same console ---
 if defined PASSWORD (
     start "" /b python ap\bridge.py "!URI!" "!SLOT!" "!PASSWORD!"
@@ -53,7 +60,7 @@ if defined PASSWORD (
 
 rem --- mod + game: foreground ---
 set "DU_GAME_DIR=!GAME_DIR!"
-set "DU_WINDOWED=0"
+set "DU_WINDOWED=borderless"
 set "DU_CONSOLE="
 python -I client\events.py
 

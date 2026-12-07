@@ -151,7 +151,7 @@ O log do mod já imprime tudo isto: `[NIVEL] … nó A -> B`, `[FRASCO]`, `[LEVE
 
 | Item | efeito | qty (distribuição exemplo) |
 |---|---|---|
-| `Coins_100` / `_250` / `_500` / `_1000` / `_2500` | `carteira += N` via `A88650` (caminho do `dinheiro`) | 85 / 85 / 75 / 60 / 30 = **335** |
+| `Coins_100` / `_250` / `_500` / `_1000` / `_2500` | `carteira += N` via `A88650` (caminho do `money`) | 85 / 85 / 75 / 60 / 30 = **335** |
 | `Coins_Random` | rola 100–2500 ao receber | **10** |
 | `Coins_Jackpot` | +10 000 (cap 999999) | **5** |
 | `Nada` | Nothing (padrão AP) | **15** |

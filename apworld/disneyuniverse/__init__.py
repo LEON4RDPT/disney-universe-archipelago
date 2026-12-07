@@ -27,20 +27,24 @@ _ITEMS = _load("items.json")["items"]
 _LOCATION_BY_NAME = {e["name"]: e for e in _LOCATIONS}
 _ITEM_BY_NAME = {e["name"]: e for e in _ITEMS}
 _REGIONS: Dict[str, list] = {}
-for _e in _LOCATIONS:
-    _REGIONS.setdefault(_e["region"], []).append(_e)
+for _e in _LOCATIONS:          # level-ups de costume: em QUALQUER nível (Pirates está sempre aberto)
+    _REGIONS.setdefault("Costume Checks" if _e["kind"] == "costume" else _e["region"], []).append(_e)
+START_WORLD = "World_Pirates"  # aberto de início no jogo (novo save) -> start inventory, fora da pool
 
 _CLASSIFICATION = {
     "progression": ItemClassification.progression,
     "useful": ItemClassification.useful,
     "filler": ItemClassification.filler,
+    "trap": ItemClassification.trap,
 }
 
-# Distribuição de filler (CHECKS §6) — sobra para 441: 390 de filler com os 51 de base.
-_FILLER_PLAN = [("Coins_100", 85), ("Coins_250", 85), ("Coins_500", 75),
-                ("Coins_1000", 60), ("Coins_2500", 30), ("Coins_Random", 10),
-                ("Coins_Jackpot", 5), ("Nada", 15)]
-_FILLER_ROUND_ROBIN = ["Coins_100", "Coins_250", "Coins_500", "Coins_1000", "Coins_2500"]
+# Distribuição de filler — 441 locations - 51 de base (6 mundos + 45 costumes) = 390 de filler.
+# Moedas no máximo 250 por item (Coins_500/1000/2500/Jackpot e "Nada" ficam definidos — ids
+# estáveis — mas não entram); o resto são efeitos em jogo. Os Trap_Monsters (opção) tiram o lugar
+# às estrelas e aos powerups, metade a cada um.
+_FILLER_PLAN = [("Coins_100", 80), ("Coins_250", 60), ("Coins_Random", 20),
+                ("Level_Up_Star", 100), ("Random_PowerUp", 130)]
+_FILLER_ROUND_ROBIN = ["Level_Up_Star", "Random_PowerUp"]   # sobra (ex.: o lugar do mundo inicial)
 
 
 class DisneyUniverseItem(Item):
@@ -87,9 +91,15 @@ class DisneyUniverseWorld(World):
         return DisneyUniverseItem(item, _CLASSIFICATION[meta["class"]], meta["id"], self.player)
 
     def create_items(self) -> None:
-        pool = [self.create_item(e["name"]) for e in _ITEMS]
+        self.multiworld.push_precollected(self.create_item(START_WORLD))
+        pool = [self.create_item(e["name"]) for e in _ITEMS        # mundos + costumes (1 de cada)
+                if e["class"] in ("progression", "useful") and e["name"] != START_WORLD]
         filler_needed = len(self.location_name_to_id) - len(pool)
         counts: Dict[str, int] = {name: n for name, n in _FILLER_PLAN}
+        traps = int(self.options.monster_traps.value)          # metade estrelas, metade powerups
+        counts["Level_Up_Star"] -= traps // 2
+        counts["Random_PowerUp"] -= traps - traps // 2
+        counts["Trap_Monsters"] = traps
         extra = filler_needed - sum(counts.values())
         i = 0
         while extra > 0:                            # sobra em rodízio pelas moedas
@@ -101,14 +111,36 @@ class DisneyUniverseWorld(World):
         assert len(pool) == len(self.location_name_to_id), len(pool)
         self.multiworld.itempool += pool
 
+    def goal_location_names(self) -> list:
+        """Checks que a meta exige: todos os `secondTry` (cenários + níveis dos 6 mundos) e,
+        com `costumes_in_goal`, os level ups de todos os costumes."""
+        names = [e["name"] for e in _LOCATIONS if e.get("try") == "secondTry"]
+        if self.options.costumes_in_goal:
+            names += [e["name"] for e in _LOCATIONS if e["kind"] == "costume"]
+        return names
+
     def set_rules(self) -> None:
-        tokens = {e["region"] for e in _LOCATIONS} - {"Costume Checks"}
+        # level-up de costume: precisa do item Costume_<alias> (recebê-lo -> comprar -> jogar com
+        # ele), excepto os costumes que o jogo já dá de início (starts_owned no items.json)
+        owned = {e["param"] for e in _ITEMS if e["kind"] == "costume" and e.get("starts_owned")}
+        for e in _LOCATIONS:
+            if e["kind"] == "costume" and e["alias"] not in owned:
+                loc = self.multiworld.get_location(e["name"], self.player)
+                item = f"Costume_{e['alias']}"
+                prev = loc.access_rule
+                loc.access_rule = (lambda state, item=item, prev=prev:
+                                   prev(state) and state.has(item, self.player))
+        goal = self.goal_location_names()
         self.multiworld.completion_condition[self.player] = lambda state: all(
-            state.has(f"World_{t}", self.player) for t in tokens)
+            state.can_reach_location(n, self.player) for n in goal)
 
     def fill_slot_data(self) -> Dict[str, Any]:
         return {
-            "goal": int(self.options.goal.value),
+            # a ponte manda CLIENT_GOAL quando TODOS estes ids estiverem feitos
+            "goal_locations": sorted(_LOCATION_BY_NAME[n]["id"]
+                                     for n in self.goal_location_names()),
+            "costumes_in_goal": bool(self.options.costumes_in_goal),
+            "death_link": bool(self.options.death_link),
             "location_count": len(self.location_name_to_id),
             "world_items": sorted(f"World_{e['region']}" for e in _LOCATIONS
                                   if e["region"] != "Costume Checks"),

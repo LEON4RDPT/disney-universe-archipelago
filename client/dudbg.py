@@ -54,8 +54,13 @@ def _export_rva(dll_path, name):
     return next((e.address for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name == name.encode() and not e.forwarder), None)
 
 class Debugger:
-    def __init__(self, cores=4, windowed=True, win_size=(1280, 720), background=True, log=print):
+    def __init__(self, cores=4, windowed=True, win_size=(1280, 720), background=True, log=print,
+                 borderless=False):
         self.cores, self.windowed, self.win_size, self.background, self.log = cores, windowed, win_size, background, log
+        # borderless = "fullscreen" falso: D3D em modo janela (como o windowed) mas a janela é um
+        # popup sem bordas do tamanho do monitor — o overlay de avisos não tira o jogo do ecrã
+        # (no fullscreen EXCLUSIVO uma janela por cima faz o jogo perder o modo e minimizar)
+        self.borderless = borderless
         self.hwnd, self._win_thread = None, None
         self.game_ready, self.on_game_ready = False, lambda dbg: None
         self.bps = {}          # addr -> (orig_byte, callback)
@@ -171,9 +176,10 @@ class Debugger:
         self.write(pp + 0x20, struct.pack("<I", 1))   # Windowed = TRUE
         self.write(pp + 0x30, struct.pack("<I", 0))   # FullScreen_RefreshRateInHz must be 0 when windowed
         self.hwnd = self.u32(pp + 0x1C) or self.hwnd
-        self.log(f"[window] {what}: {w_}x{h_} -> windowed")
+        self.log(f"[window] {what}: {w_}x{h_} -> {'borderless fullscreen' if self.borderless else 'windowed'}")
         if self.hwnd and not self._win_thread:
-            self._win_thread = threading.Thread(target=self._keep_window, daemon=True)
+            self._win_thread = threading.Thread(
+                target=self._keep_borderless if self.borderless else self._keep_window, daemon=True)
             self._win_thread.start()
 
     def _keep_window(self):
@@ -201,6 +207,40 @@ class Debugger:
             x, y = (max(wr.left, 0), max(wr.top, 0)) if style & 0x00C00000 == 0x00C00000 else (100, 100)
             u.SetWindowPos(hwnd, None, x, y, r.right - r.left, r.bottom - r.top, 0x0020 | 0x0004 | 0x0040)  # FRAMECHANGED|NOZORDER|SHOWWINDOW
             self.log(f"[window] resized to {cw}x{ch} with border")
+
+    def _keep_borderless(self):
+        # popup sem bordas a cobrir o monitor onde está a janela; o back buffer fica na resolução
+        # que o jogo escolheu e o D3D estica-o no Present. Só mexe quando estilo/rect divergem.
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetWindowLongW.argtypes = [w.HWND, ctypes.c_int]; u.SetWindowLongW.argtypes = [w.HWND, ctypes.c_int, ctypes.c_long]
+        u.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
+        u.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+        u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [w.HWND, w.DWORD], w.HMONITOR
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
+        u.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        STYLE = 0x80000000 | 0x10000000  # WS_POPUP | WS_VISIBLE
+        logged = False
+        while True:
+            time.sleep(1)
+            hwnd = self.hwnd
+            if not u.IsWindow(hwnd) or u.IsIconic(hwnd):
+                continue
+            mi = MONITORINFO(); mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if not u.GetMonitorInfoW(u.MonitorFromWindow(hwnd, 2), ctypes.byref(mi)):  # NEAREST
+                continue
+            m = mi.rcMonitor
+            wr = w.RECT(); u.GetWindowRect(hwnd, ctypes.byref(wr))
+            style = u.GetWindowLongW(hwnd, -16) & 0xFFFFFFFF
+            if (style & 0x00C40000) == 0 and (wr.left, wr.top, wr.right, wr.bottom) ==                     (m.left, m.top, m.right, m.bottom):
+                continue
+            u.SetWindowLongW(hwnd, -16, STYLE)
+            u.SetWindowPos(hwnd, None, m.left, m.top, m.right - m.left, m.bottom - m.top,
+                           0x0020 | 0x0004 | 0x0040)  # FRAMECHANGED|NOZORDER|SHOWWINDOW
+            if not logged:
+                logged = True
+                self.log(f"[window] borderless fullscreen {m.right - m.left}x{m.bottom - m.top}")
 
     def _on_return(self, ret, cb):
         if ret not in self.bps:

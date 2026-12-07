@@ -4,7 +4,7 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
 [docs/DESBLOQUEIO_MUNDOS.md](docs/DESBLOQUEIO_MUNDOS.md); a história passo a passo em
 [docs/COMO_FOI_FEITO.md](docs/COMO_FOI_FEITO.md).
 
-## 🚧 Em falta (próximos passos, 2026-11-28)
+## 🚧 Em falta (próximos passos, 2026-11-29)
 
 - [ ] **Offsets ainda por encontrar (build 2024)**
   - [ ] objeto global do `GameStateManager` e os 4 `ContentManagers`
@@ -37,14 +37,28 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
 
 ## ✅ Feito
 
-- [x] Arranque sem crash (16+ núcleos), janela 1280x720, correr em segundo plano (`run.bat`)
+- [x] Arranque sem crash (16+ núcleos), janela 1280x720, correr em segundo plano (launchers `runs/*.bat`)
 - [x] Feed de eventos em tempo real: mortes, kills, moedas, frascos, challenges, nível concluído
+      (desde 2026-11-29 só no `logs/<data_hora>/events.txt` — a consola já não mostra a jogabilidade)
+- [x] **Logs e consola (2026-11-29):** a ponte imprime as mensagens do servidor (`PrintJSON` →
+      `X sent Y to Z (local)`, nomes via `GetDataPackage`) como o cliente normal do AP; modo
+      *archipelago logs* = só isso + avisos; modo *all logs* = debug/offsets sem a jogabilidade;
+      logs completos numa pasta nova por execução (`logs/<data_hora>/`)
+- [x] **Overlay (2026-11-29):** mensagens do AP que te dizem respeito + avisos de ligação
+      (servidor inacessível / recusada / ligado / meta) via `data/ap_messages.jsonl`; deixou de
+      copiar cada linha da consola (causava travões); avisos locais `Check:`/`Received:` atrás de
+      `HUD_LOCAL_NOTICES`; aviso de moedas recebidas comentado
+- [x] **Menos travões (2026-11-29):** breakpoint de `PlayerStats::Add` (moedas/inimigos) desligado
+      (`TRACK_STATS = False`) — nenhuma check depende dele
+- [x] **Comandos em inglês (2026-11-29):** `unlock`, `lock`, `status`, `costumes`, `price`,
+      `world_price`, `money`, `hello [pause]`, `notify`, `help`; mundo `pirates` aceite; os nomes
+      PT antigos continuam como aliases
 - [x] **Desbloqueio de mundos por comando** — os 6 mundos registados
-      (`desbloquear piratas|alice|lionking|monsters|aladdin|walle`), tile + mundo + níveis,
+      (`unlock pirates|alice|lionking|monsters|aladdin|walle`), tile + mundo + níveis,
       **validado em runtime (2026-11-09)**
 - [x] **Save persistente do mod** — `data/save.json` com secção por categoria
       (`unlocked.worlds`; chaves extra preservadas), vem com o **Alice** pré-desbloqueado e é
-      re-aplicado no arranque pelo `run.bat` — **re-aplicação validada em runtime (2026-11-09)**
+      re-aplicado no arranque pelos launchers `runs/*.bat` — **re-aplicação validada em runtime (2026-11-09)**
       (os três bugs de timing/rebuild estão documentados em docs/DESBLOQUEIO_MUNDOS.md §8)
 - [x] Infra de RE: sensores `[UI]` (o que a UI lê para o cadeado), fila de
       `SetContentLockedState` remoto (criação de conteúdo dentro do processo), bypass em
@@ -63,18 +77,18 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
       (existência) da tabela uid (registos de 20 B) — ver [docs/COSTUMES.md](docs/COSTUMES.md)
 - [x] **[docs/COSTUMES.md](docs/COSTUMES.md) criado** com a tabela dos **45 ids + preços**
       (patamares 100/400/500/600 — extraída em runtime pelo comando `costumes`)
-- [x] **Comandos:** `costumes`, `preco <id>`, `desbloquear|bloquear 0x616xxxxx` (bytes + Set
+- [x] **Comandos:** `costumes`, `price <id>`, `unlock|lock 0x616xxxxx` (bytes + Set
       remoto, mesmo padrão dos mundos) + registo em `data/save.json` (`unlocked.costumes`) —
       **validado em runtime (2026-11-10)**: Set executado no processo e save gravado
-- [x] **`dinheiro [n]` (SÓ TESTES):** soma à carteira pelo mesmo caminho do debug próprio
+- [x] **`money [n]` (SÓ TESTES):** soma à carteira pelo mesmo caminho do debug próprio
       "Get Rich Quick!" do jogo (`A88700`/`A88650` no set `[0xD59B60]`, cap 999999) —
       **validado em runtime:** `carteira 0 -> 10000 -> 15000`
-- [ ] Confirmar na UI (manual): abrir o ecrã de costumes depois de `desbloquear 0x616…` e ver o
+- [ ] Confirmar na UI (manual): abrir o ecrã de costumes depois de `unlock 0x616…` e ver o
       cadeado desaparecer; correr `costumes` **com o ecrã aberto** para popular a tabela uid
       (pares prim/aux — no arranque ela está vazia)
 - [ ] Estrutura costume → níveis ("level up"): hipótese **descartada para o aux** — o par é a
       **linha do grid** (2 costumes diferentes, ver COSTUMES.md §3); level-up continua por achar
-- [x] **Mapa id→nome dos costumes: 36/36 CARTÕES feitos** por testes `desbloquear <id>` (2026-11-10,
+- [x] **Mapa id→nome dos costumes: 36/36 CARTÕES feitos** por testes `unlock <id>` (2026-11-10,
       tabela completa em COSTUMES.md §3 — ex.: `0c`=Jack Sparrow, `8e`=Blackbeard, `6b`=Quorra,
       `1d`=Iago, `20`=RedQueen) + aliases por nome no comando (espaços→`_`, mundos→`_costume`)
       + convencionalismos `special1/2/3` (t-shirts) ainda sem ids.
@@ -82,9 +96,9 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
       (`8c 78 70 09 28 31 17 1e`) + **White Rabbit `26` deduzido por eliminação** (único
       preço-100 por mapear; confirmar com um level-up/sonda quando se jogar) — COSTUMES.md §3;
       comandos por nome funcionam nos 45.
-- [x] **Semântica "desbloquear a COMPRA" (2026-11-10):** `desbloquear <costume>` já **não dá o
+- [x] **Semântica "desbloquear a COMPRA" (2026-11-10):** `unlock <costume>` já **não dá o
       costume** — regista `PURCHASE_IDS` + item em estado 1 (bloqueado com preço), save em
-      `unlocked.costumes`; `bloquear` remove. Os 9 preço 100 não precisam (default do jogo).
+      `unlocked.costumes`; `lock` remove. Os 9 preço 100 não precisam (default do jogo).
       Descoberta: a compra **não passa** pelo Set core — ver COSTUMES.md §5.
 - [ ] **Decisão de design (2026-11-11):** nesta fase **todos os costumes passam a 1000 moedas**
       (preço único, independentemente do patamar original 100/400/500/600); os checks do
@@ -135,9 +149,9 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
 
 ## 🔒 A seguir — bloquear a progressão por omissão
 
-- [x] **Alternativa simples implementada (2026-11-10):** `preco_mundo 50000` — preço dos tiles
+- [x] **Alternativa simples implementada (2026-11-10):** `world_price 50000` — preço dos tiles
       (`[D56E04]→+64`, fonte única lida por paywall/afford/débito) → a compra normal de mundos
-      exige 50k; persiste em `world_price` + re-aplica no arranque; `desbloquear`/AP não lêem
+      exige 50k; persiste em `world_price` + re-aplica no arranque; `unlock`/AP não lêem
       preços ✓ — ver DESBLOQUEIO_MUNDOS.md §9. (Cobre só compras por moedas; níveis e
       `ContentSetter::Unlock` ficam para a intercepção abaixo.)
 
@@ -153,7 +167,7 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
       `Esp=Ebp-12` → AV `0xc0000005`; corrigido). Afford em 2 iterações: entrada+mapa reproduzido
       deu `uid=?` → pontos a meio com o uid do jogo. Kill-switch `GATE_COSTUME_PURCHASE` —
       COSTUMES.md §5. Falta confirmar: botão/dialogo já não habilita (linha `[BLOCK] … (UI)`).
-- [x] **Compra de MUNDOS por moedas BLOQUEADA (2026-11-11):** mundos só por `desbloquear` (e
+- [x] **Compra de MUNDOS por moedas BLOQUEADA (2026-11-11):** mundos só por `unlock` (e
       depois AP) — afford do cartão negado (`0x5187D1`, `_purchase_denied` cobre tiles/mundos) +
       commit `sub_513B90` cortado em `0x513D4A` **antes** do unlock (`0x513D4E`) e do débito
       (`0x513DC5`), saltando para a saída de recusa do próprio jogo → **zero dinheiro mexido**;
@@ -167,7 +181,7 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
       persistir num reinício (senão estreitar o bloqueio ao chamador `sub_523E60`) — detalhe em
       [docs/CHECKS.md §7](docs/CHECKS.md#7-registo-em-datachecksjson--checks-de-cenário-2026-11-11).
 - [ ] Validar: comprar um mundo com moedas não abre; terminar um nível não desbloqueia o seguinte;
-      **só** `desbloquear <x>` (ou um item do Archipelago) muda o estado
+      **só** `unlock <x>` (ou um item do Archipelago) muda o estado
 - [ ] Sincronizar com `data/save.json`: estado default = bloqueado, desbloqueios = comandos/AP
 
 ## 🔌 Depois (visão geral)

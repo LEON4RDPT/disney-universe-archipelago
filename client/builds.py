@@ -57,6 +57,26 @@ BUILDS = {
         "content_setter": 0x491CA0,    # escrita directa de estado (thiscall: uid, arg2; retn 8)
                                         #   arg2=1 tranca, arg2=2 destranca — é o funil das compras E
                                         #   da progressão; bp para BLOQUEAR desbloqueios de personagem
+        # comando de debug do próprio jogo "End Level" (registo GameFlow 0x4FCB50) — __cdecl sem args;
+        #   não faz nada no hub/menu (nível 0x61700006/07/2A); põe [nível+0x39D]=1 — só TESTES (endlevel)
+        "end_level": 0x4FC9C0,
+        # comando de debug do jogo "Instant Death" (grupo "Player", registo ~0x5DDBE6): __cdecl sem
+        #   args; mata o personagem do jogador 0 (que renasce normalmente) — usado pelo DeathLink
+        "instant_death": 0x5DD710,
+        # --- traps/itens em jogo (TESTES: star / powerup / spawnpickup / spawnenemy) — IDA 2026-12-07 ---
+        "level_cur": 0xD4E698,         # u32 nível actual (sub_A3F770 só o lê); hub/menu = HUB_LEVELS
+        "players_arr": 0xD4D1A0,       # [arr][0] = jogador 0 (sub_A25B80); +0x30 = entidade do personagem
+        "ent_pos": 0xE4,               #   (sub_A26DE0); posição x,y,z em +0xE4/+0xE8/+0xEC (entidades)
+        "spawn_pickup": 0x5CF8B0,      # stdcall(defId, qtd, &pos, &vel, f32, u8, u32, f32) retn 20h —
+                                        #   dispara PickupSpawned; defId 0x481xxxxx, item = [def+0x30]
+        "pickup_reg": 0xD5C7D8,        # registo defId -> def (sub_68A4C0): +0x20 = {arr 12B {id,obj,next}, n}
+        "pickup_star": 0x48100058,     # DefPickupNode, item 0x60400020 (= stat nível da arma) -> level up
+        "pickup_powerup_vts": (0xBB97B0, 0xBB96F0, 0xBB9750, 0xBB9690),  # DefPickupPowerUp{,Skull,Fairy,Teeth}Node
+        "enemy_spawn": 0x4D7C00,       # EnemySpawner::Spawn thiscall(origem, EnemySpawnPosition, ptr|0, idx) retn 10h
+        "enemy_mgr_table": (0xD5DC84, 0xD5DC88, 0x61E00000),  # tabela {id, obj} -> EnemySpawner do nível
+                                        #   (+0xC n / +0x10 arr = EnemySpawnPosition, posição em +0xE4)
+        "spawnable_vt": 0xBBEA5C,      # SpawnableObject (16 B): +4 ref, +8 def do inimigo (ref), +0xC template;
+                                        #   vtable[0] = dtor(1) liberta +8 e o objecto (sub_603340)
         "scenary_end": 0x523E60,       # rotina de fim de cenário ("Unlocking %s" + tabela D59AFC) —
                                         #   só dispara no fim de CENÁRIO (validado 1/1 nos logs)
         "purchase_commit": (0x62E630, 0x62E971),  # sub_62E630 (tamanho 0x341): commit da compra —
@@ -68,6 +88,10 @@ BUILDS = {
                                         #   (0xFFFFFFFF = sem selecção); saltar para 0x6304AB
                                         #   com Ebx=0 (epílogo põe al=0) e Esp=Ebp-0x18
         "afford_check_epilogue": 0x6304AB,
+        "costume_menu_sel": 0x62EAD4,  # UIControllerCostumeManager::update (sub_62E980, vtable
+                                        #   0xBC3350[7]), logo após sub_630BB0(tile, this+0x42C):
+                                        #   EDI = CostumeInfo do costume mostrado no tile (0 = nenhum),
+                                        #   uid em [EDI+8] (igual ao commit sub_62E630) — só observar
         "afford_check_widget": 0x5187D1,  # meio de sub_5187A0 (widget genérico): ECX = uid
         "afford_check_widget_epilogue": 0x5187E7,  #   (sem frame pointer — pops comem os
                                         #   registos guardados; ESP fica como está)

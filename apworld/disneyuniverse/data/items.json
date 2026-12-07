@@ -46,21 +46,21 @@
     },
     {
       "name": "Costume_abu",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "abu",
       "id": 6610007
     },
     {
       "name": "Costume_aladdin_costume",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "aladdin_costume",
       "id": 6610008
     },
     {
       "name": "Costume_alice_costume",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "alice_costume",
       "id": 6610009
@@ -70,60 +70,61 @@
       "class": "useful",
       "kind": "costume",
       "param": "angelica",
+      "starts_owned": true,
       "id": 6610010
     },
     {
       "name": "Costume_ariel",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "ariel",
       "id": 6610011
     },
     {
       "name": "Costume_baloo",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "baloo",
       "id": 6610012
     },
     {
       "name": "Costume_barbossa",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "barbossa",
       "id": 6610013
     },
     {
       "name": "Costume_black_beard",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "black_beard",
       "id": 6610014
     },
     {
       "name": "Costume_burn-e",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "burn-e",
       "id": 6610015
     },
     {
       "name": "Costume_celia",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "celia",
       "id": 6610016
     },
     {
       "name": "Costume_cheshire_cat",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "cheshire_cat",
       "id": 6610017
     },
     {
       "name": "Costume_clu_2",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "clu_2",
       "id": 6610018
@@ -133,25 +134,26 @@
       "class": "useful",
       "kind": "costume",
       "param": "donald",
+      "starts_owned": true,
       "id": 6610019
     },
     {
       "name": "Costume_eve",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "eve",
       "id": 6610020
     },
     {
       "name": "Costume_gibbs",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "gibbs",
       "id": 6610021
     },
     {
       "name": "Costume_goofy",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "goofy",
       "id": 6610022
@@ -161,25 +163,26 @@
       "class": "useful",
       "kind": "costume",
       "param": "hal",
+      "starts_owned": true,
       "id": 6610023
     },
     {
       "name": "Costume_iago",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "iago",
       "id": 6610024
     },
     {
       "name": "Costume_jack_sparrow",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "jack_sparrow",
       "id": 6610025
     },
     {
       "name": "Costume_jafar",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "jafar",
       "id": 6610026
@@ -189,18 +192,19 @@
       "class": "useful",
       "kind": "costume",
       "param": "jasmine",
+      "starts_owned": true,
       "id": 6610027
     },
     {
       "name": "Costume_m-o",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "m-o",
       "id": 6610028
     },
     {
       "name": "Costume_mad_hatter",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "mad_hatter",
       "id": 6610029
@@ -210,25 +214,26 @@
       "class": "useful",
       "kind": "costume",
       "param": "mickey",
+      "starts_owned": true,
       "id": 6610030
     },
     {
       "name": "Costume_mike",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "mike",
       "id": 6610031
     },
     {
       "name": "Costume_minnie",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "minnie",
       "id": 6610032
     },
     {
       "name": "Costume_nemo",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "nemo",
       "id": 6610033
@@ -238,18 +243,19 @@
       "class": "useful",
       "kind": "costume",
       "param": "pumbaa",
+      "starts_owned": true,
       "id": 6610034
     },
     {
       "name": "Costume_quorra",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "quorra",
       "id": 6610035
     },
     {
       "name": "Costume_rafiki",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "rafiki",
       "id": 6610036
@@ -259,81 +265,82 @@
       "class": "useful",
       "kind": "costume",
       "param": "randall",
+      "starts_owned": true,
       "id": 6610037
     },
     {
       "name": "Costume_rapunzel",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "rapunzel",
       "id": 6610038
     },
     {
       "name": "Costume_red_queen",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "red_queen",
       "id": 6610039
     },
     {
       "name": "Costume_robin_hood",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "robin_hood",
       "id": 6610040
     },
     {
       "name": "Costume_sam",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "sam",
       "id": 6610041
     },
     {
       "name": "Costume_scar",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "scar",
       "id": 6610042
     },
     {
       "name": "Costume_simba",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "simba",
       "id": 6610043
     },
     {
       "name": "Costume_stitch",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "stitch",
       "id": 6610044
     },
     {
       "name": "Costume_sully",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "sully",
       "id": 6610045
     },
     {
       "name": "Costume_sushi_chef",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "sushi_chef",
       "id": 6610046
     },
     {
       "name": "Costume_timon",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "timon",
       "id": 6610047
     },
     {
       "name": "Costume_tinkerbell",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "tinkerbell",
       "id": 6610048
@@ -343,11 +350,12 @@
       "class": "useful",
       "kind": "costume",
       "param": "tron",
+      "starts_owned": true,
       "id": 6610049
     },
     {
       "name": "Costume_wall-e",
-      "class": "useful",
+      "class": "progression",
       "kind": "costume",
       "param": "wall-e",
       "id": 6610050
@@ -357,6 +365,7 @@
       "class": "useful",
       "kind": "costume",
       "param": "white_rabbit",
+      "starts_owned": true,
       "id": 6610051
     },
     {
@@ -399,8 +408,8 @@
       "class": "filler",
       "kind": "coins",
       "random": [
-        100,
-        2500
+        50,
+        250
       ],
       "id": 6610057
     },
@@ -416,6 +425,27 @@
       "class": "filler",
       "kind": "nothing",
       "id": 6610059
+    },
+    {
+      "name": "Trap_Monsters",
+      "class": "trap",
+      "kind": "trap",
+      "param": "monsters",
+      "id": 6610060
+    },
+    {
+      "name": "Level_Up_Star",
+      "class": "filler",
+      "kind": "pickup",
+      "param": "star",
+      "id": 6610061
+    },
+    {
+      "name": "Random_PowerUp",
+      "class": "filler",
+      "kind": "pickup",
+      "param": "powerup",
+      "id": 6610062
     }
   ]
 }

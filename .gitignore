@@ -20,6 +20,7 @@ re/builds/
 data/*
 !data/.gitkeep
 saves/
+logs/
 *.log
 *.tmp
 *.bak*

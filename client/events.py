@@ -5,28 +5,71 @@ send (immediate), with the event object in ecx. Event objects have the same layo
   +0x0 vtable, +0x4 refcount, +0x8 type id (0x499000NN), +0xC.. fields in constructor-argument order.
 So two hooks per build give a complete, named event feed. Per-build addresses live in builds.py.
 
-Readable lines go to events.log, raw event data to events_raw.log.
+Readable lines go to logs/<date_time>/events.txt, raw event data to events_raw.txt (new folder per run).
 """
 import datetime, json, os, struct, sys, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from dudbg import Debugger
 
-LOG = open(os.path.join(HERE, "events.log"), "a", buffering=1, encoding="utf-8")
-RAW = open(os.path.join(HERE, "events_raw.log"), "a", buffering=1, encoding="utf-8")
+# logs: UMA pasta nova por execução — logs/<AAAA-MM-DD_HH-MM-SS>/events.txt (+ events_raw.txt e
+# bridge.txt da ponte). O .bat põe DU_LOG_STAMP para o mod e a ponte partilharem a mesma pasta;
+# sem ele (python à mão) usa a hora de arranque. Nada é apagado — cada sessão fica com a sua.
+LOG_STAMP = os.environ.get("DU_LOG_STAMP") or f"{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}"
+LOG_DIR = os.path.join(os.path.dirname(HERE), "logs", LOG_STAMP)
+
+class _SessionLog:
+    """Ficheiro de log aberto só na 1.ª escrita (a ponte importa este módulo e não deve criar
+    ficheiros vazios do mod)."""
+    def __init__(self, name):
+        self.name, self.f = name, None
+
+    def write(self, s):
+        if self.f is None:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            self.f = open(os.path.join(LOG_DIR, self.name), "a", buffering=1, encoding="utf-8")
+        self.f.write(s)
+
+LOG = _SessionLog("events.txt")
+RAW = _SessionLog("events_raw.txt")
 
 def _stamp():
     return f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3]
 
-# runs\*_archipelago_logs.bat -> DU_CONSOLE=checks: a consola mostra APENAS os checks que dás ([CHECK])
-# e os itens que recebes ([AP]); o events.log continua a gravar TUDO (debug mantém-se lá).
+# O que aparece na CONSOLA (o logs/<data_hora>/events.txt continua a gravar TUDO — debug mantém-se lá):
+#   runs\*_archipelago_logs.bat (DU_CONSOLE=checks): só as mensagens do Archipelago (impressas
+#     pela ponte, ex. "X sent Y to Z (Check_...)") + avisos/erros + respostas aos comandos.
+#   runs\*_all_logs.bat: tudo (offsets, checks, [AP]...) MENOS a jogabilidade (_TAGS_GAMEPLAY).
 _QUIET_CHECKS = os.environ.get("DU_CONSOLE", "") == "checks"
 _TAGS_CHECKS = ("[CHECK]", "[AP]")
+# jogabilidade (mortes, inimigos, moedas, challenges...): nunca na consola nem no overlay — eram
+# uma linha (print+flush) por moeda/inimigo dentro do breakpoint e entupiam a consola
+_TAGS_GAMEPLAY = ("[DEATH]", "[SPAWN]", "[KILL]", "[COINS]", "[JAR]", "[PICKUP]",
+                  "[CHALLENGE]", "[BADGE]", "[MONEY]")
+# modo Archipelago: além dos avisos, mostra a consola de comandos (o que o jogador escreve)
+_TAGS_CMD = ("[CMD]", "[NOTICE]")
+_ALERT_WORDS = ("error", "rejected", "invalid", "failed", "unavailable", "discarded")
+
+def _is_alert(msg):
+    """Aviso/erro que o jogador deve ver (consola e overlay) em qualquer modo."""
+    if msg.startswith(("[crash]", "game exited")):
+        return True
+    low = msg.lower()
+    return any(w in low for w in _ALERT_WORDS)
+
+# avisos/erros também aparecem no overlay do canto (DU_OVERLAY_LOGS=0 desliga); o resto não —
+# o overlay é só para as mensagens do Archipelago (ponte -> data/ap_messages.jsonl) e avisos
+_OVERLAY_LOGS = os.environ.get("DU_OVERLAY_LOGS", "1").lower() not in ("0", "false", "no")
 
 def log(msg):
     line = f"{_stamp()} {msg}"
-    if not _QUIET_CHECKS or msg.startswith(_TAGS_CHECKS):
-        print(line, flush=True)
+    if not msg.startswith(_TAGS_GAMEPLAY):
+        alert = _is_alert(msg)
+        if (alert or not _QUIET_CHECKS
+                or (msg.startswith(_TAGS_CMD) and not msg.startswith("[CMD] SetContent"))):
+            print(line, flush=True)
+        if alert and _OVERLAY_LOGS and not msg.startswith(("[NOTICE]", "[AP]")):  # [AP]: _hud próprio
+            _hud(msg, "warn")
     LOG.write(line + "\n"); RAW.write(line + "\n")
 
 def raw(msg):
@@ -58,7 +101,7 @@ COLLECTOR_PLAYER = 0x60A00000     # PickupCollected field 0 when a player picked
 ITEM_COIN = {0x60400000: 1, 0x6040001C: 5}
 ITEM_JAR = 0x60400034
 STAT_COINS, STAT_KILLS = 0x61A00060, 0x61A00001
-MINIGAME_STATE = {0: "começou", 3: "terminou", 1: "fechado"}
+MINIGAME_STATE = {0: "started", 3: "finished", 1: "closed"}
 
 class State:
     def __init__(self):
@@ -81,16 +124,19 @@ def on_event(dbg, ctx):
     # um diálogo/pausa (os outros itens continuam pelo caminho de sempre). Log 2026-11-28 20:51:57
     # (enfileirado em nível) -> 20:52:05 (só enviado ao abrir o menu).
     q = _REMOTE["queue"]
-    if q and q[0][0] in ("dialog", "pause") and try_remote(dbg, ctx):
+    if dbg.build.get("enemy_spawn") and _in_level(dbg)[0]:
+        _poll_inbox_traps(dbg)           # traps do Archipelago chegam a meio do nível
+    if q and q[0][0] in ("dialog", "pause", "endlevel", "pickup", "enemy", "kill") and try_remote(dbg, ctx):
         return True                 # desviado para a cave; o evento é tratado quando voltar
     ev = ctx.Ecx
     tid = ev and dbg.u32(ev + 8)
     if tid == EV_DIALOGUE_DISMISSED:      # MWEventOnDialogueDismissed (UIControllerSystem sub_652FC0)
         button, dtype = dbg.u32(ev + 0x10), dbg.u32(ev + 0x14)
-        log(f"[DIALOGO] diálogo fechado (botão {_hx(button)}, tipo {_hx(dtype)})")
+        log(f"[DIALOG] dialog closed (button {_hx(button)}, type {_hx(dtype)})")
         if _DLG["pause_pending"]:
             _DLG["pause_pending"] = False
             _REMOTE["queue"].append(("pause", False))
+        _progress_next()                  # páginas de progresso: a seguinte só depois do OK
         return
     if tid not in EVENT_TYPES:
         if tid is not None:
@@ -111,38 +157,40 @@ def on_event(dbg, ctx):
         S.last_death = (victim, killer)
         if victim in S.player_chars:
             S.deaths += 1
-            log(f"[MORTE] Morreste! (mortes: {S.deaths})")
+            log(f"[DEATH] You died! (deaths: {S.deaths})")
+            _deathlink_report()
     elif name == "PlayerSpawn":
         # a player respawns right after their character dies: that victim is a player character
         if S.last_death and S.last_death[0] not in S.player_chars:
             S.player_chars.add(S.last_death[0])
             S.deaths += 1
-            log(f"[MORTE] Morreste! (mortes: {S.deaths})")
-        log("[SPAWN] Voltaste ao jogo")
+            log(f"[DEATH] You died! (deaths: {S.deaths})")
+            _deathlink_report()
+        log("[SPAWN] Back in the game")
     elif name == "PickupCollected":
         collector, item, value = f[0], f[2], struct.unpack("<f", struct.pack("<I", f[3]))[0]
         if collector != COLLECTOR_PLAYER:
             return
         if item == ITEM_JAR:
             S.jars += 1
-            log(f"[FRASCO] Apanhaste um frasco! (neste nível: {S.jars})")
+            log(f"[JAR] Picked up a jar! (this level: {S.jars})")
         elif item not in ITEM_COIN:
-            log(f"[PICKUP] item {item:#x} valor {value:g}")
+            log(f"[PICKUP] item {item:#x} value {value:g}")
     elif name == "ContentStatusChanged":
         cid, status = f[0], f[1]
         if _is_jar(cid):
-            log(f"[CONTEUDO] frasco {cid:#x} desbloqueado")
+            log(f"[CONTENT] jar {cid:#x} unlocked")
             _record_collectable(cid)
         else:
-            log(f"[CONTEUDO] {cid:#x} mudou de estado ({status})")
+            log(f"[CONTENT] {cid:#x} changed state ({status})")
     elif name == "MiniGame":
         state, mid = f[1], f[2]
-        log(f"[CHALLENGE] {mid:#x} {MINIGAME_STATE.get(state, f'estado {state}')}")
+        log(f"[CHALLENGE] {mid:#x} {MINIGAME_STATE.get(state, f'state {state}')}")
     elif name == "LevelCompleted":
         # f1 = nível concluído, f0 = nó anterior (validado 2026-11-10: 0x4140015f = mundo
         # confirmado por hover → a cadeia 015f->0160->0161->0580 dá os ids dos níveis) — CHECKS.md
-        log(f"[NIVEL] Nível concluído! nó {f[0]:#010x} -> {f[1]:#010x} | moedas={S.coins} "
-            f"inimigos={S.kills} mortes={S.deaths} frascos={S.jars}")
+        log(f"[LEVEL] Level complete! node {f[0]:#010x} -> {f[1]:#010x} | coins={S.coins} "
+            f"enemies={S.kills} deaths={S.deaths} jars={S.jars}")
         S.jars = 0
         pos0 = CURSOR_POS.get(f[0])
         if pos0:
@@ -170,23 +218,29 @@ def on_event(dbg, ctx):
         #   f2 = potência/award (0x612...), f0 = 0. Ver docs/COSTUMES.md §8.
         uid, power, step = f[1], f[2], f[3]
         if _is_costume(uid):
-            log(f"[LEVELUP] {uid:#010x}{_label(uid)} subiu de nível {step} -> {step + 1} "
-                f"(check {step}/3; potência {power:#x})")
+            log(f"[LEVELUP] {uid:#010x}{_label(uid)} levelled up {step} -> {step + 1} "
+                f"(check {step}/3; power {power:#x})")
             _record_costume_check(uid, step)   # -> Check_Costume_<alias>_LevelUp<passo>
         else:
             log(f"[UPGRADE] WeaponUpgraded {f[0]:#x} {uid:#x} {power:#x} {step:#x}")
+
+# breakpoint do PlayerStats::Add (moedas/inimigos): DESLIGADO — disparava em cada moeda e cada
+# inimigo (o jogo pára a cada breakpoint → travões) e nenhuma check depende dele; só alimentava
+# os contadores da linha [LEVEL] (ficam a 0) e a deteção de mortes pelo crédito do kill (a deteção
+# pelo PlayerSpawn continua). True = voltar a ligar.
+TRACK_STATS = False
 
 def on_player_stat(dbg, ctx):       # PlayerStats::Add(statId, amount)
     sid, amount = dbg.u32(ctx.Esp + 4), dbg.u32(ctx.Esp + 8)
     raw(f"PSTAT {sid:#010x} +{amount}")
     if sid == STAT_COINS:
         S.coins += amount
-        log(f"[MOEDAS] +{amount} (total {S.coins})")
+        log(f"[COINS] +{amount} (total {S.coins})")
     elif sid == STAT_KILLS:
         S.kills += 1
         if S.last_death:
             S.player_chars.add(S.last_death[1])   # whoever gets kill credit is a player
-        log(f"[KILL] Inimigo derrotado (total {S.kills})")
+        log(f"[KILL] Enemy defeated (total {S.kills})")
 
 # --- desbloqueio de mundos (docs/DESBLOQUEIO_MUNDOS.md) ---
 # A UI de seleção só processa ids com (id & WORLD_MASK) == WORLD_CAT; os nomes dos mundos não estão
@@ -219,12 +273,12 @@ WORLD_IDS = {               # os 6 mundos (docs/DESBLOQUEIO_MUNDOS.md, tabela "M
 ID_LABEL = {                # id -> nome legível para os logs (docs, tabela "Mundo → níveis")
     # CORRECÇÃO 2026-11-11: ids 0x414 rotados (o carrossel NÃO segue a ordem crescente dos ids);
     # os tiles 0x624 estão certos (validados por 5 entradas).
-    0x4140015F: "piratas", 0x41400427: "piratas/nível", 0x41400445: "piratas/nível",
-    0x41400385: "alice", 0x41400287: "alice/nível", 0x414003AF: "alice/nível",
-    0x4140031F: "lionking", 0x414003D9: "lionking/nível", 0x41400469: "lionking/nível",
-    0x414002CD: "monsters", 0x41400457: "monsters/nível", 0x414002E1: "monsters/nível",
-    0x41400234: "aladdin", 0x414002E8: "aladdin/nível", 0x414002DE: "aladdin/nível",
-    0x41400307: "walle", 0x4140024D: "walle/nível", 0x4140026A: "walle/nível",
+    0x4140015F: "piratas", 0x41400427: "piratas/level", 0x41400445: "piratas/level",
+    0x41400385: "alice", 0x41400287: "alice/level", 0x414003AF: "alice/level",
+    0x4140031F: "lionking", 0x414003D9: "lionking/level", 0x41400469: "lionking/level",
+    0x414002CD: "monsters", 0x41400457: "monsters/level", 0x414002E1: "monsters/level",
+    0x41400234: "aladdin", 0x414002E8: "aladdin/level", 0x414002DE: "aladdin/level",
+    0x41400307: "walle", 0x4140024D: "walle/level", 0x4140026A: "walle/level",
     0x62400002: "piratas/tile", 0x62400006: "alice/tile",
     0x62400007: "lionking/tile", 0x62400008: "monsters/tile",
     0x62400005: "aladdin/tile", 0x62400001: "walle/tile",
@@ -339,15 +393,39 @@ SCENARIO_END_LEVELS = {0x41400161: ("Pirates", 1),    # S1 L2 (chains 015f->0160
                        0x414003e5: ("LionKing", 2),    # LK S2 (AMOSTRA 2026-11-12: 03d9->03df->03e5->0580)
                        0x4140045d: ("LionKing", 3),    # LK S3 (AMOSTRA 2026-11-12: 0469->0463->045d->0580)
                        0x4140026b: ("Aladdin", 1),     # Aladdin S1 (AMOSTRA 2026-11-28: 0234->0270->026b->0580)
-                       0x4140033f: ("Aladdin", 2)}     # Aladdin S2 (AMOSTRA 2026-11-28: 02e8->02ee->033f->0580)
+                       0x4140033f: ("Aladdin", 2),     # Aladdin S2 (AMOSTRA 2026-11-28: 02e8->02ee->033f->0580)
+                       0x41400338: ("Aladdin", 3),     # Aladdin S3 (AMOSTRA 2026-11-29: 02de->0331->0338->0580)
+                       0x41400313: ("Walle", 1),       # Wall-E S1 (AMOSTRA 2026-12-02: 0307->030d->0313->0580)
+                       0x41400268: ("Walle", 2),       # Wall-E S2 (AMOSTRA 2026-12-02: 024d->0267->0268->0580)
+                       0x41400319: ("Walle", 3),       # Wall-E S3 (AMOSTRA 2026-12-02: 026a->0269->0319->0580)
+                       0x4140044b: ("Monsters", 2),    # Monsters S2 (AMOSTRA 2026-12-05: 0457->0451->044b->0580)
+                       0x414002e3: ("Monsters", 1),    # Monsters S1 (AMOSTRA 2026-11-29/12-05: 02cd->02d3->02e3->0580)
+                       0x41400300: ("Monsters", 3),    # Monsters S3 (AMOSTRA 2026-12-05: 02e1->02f4->0300->0580)
+                       0x414003a9: ("Alice", 1),       # Alice S1 (AMOSTRA 2026-12-07 endlevel: 0385->039f->03a9->0580)
+                       0x414003bb: ("Alice", 2),       # Alice S2 (AMOSTRA 2026-12-07 endlevel: 03af->03b5->03bb->0580)
+                       0x41400278: ("Alice", 3)}       # Alice S3 (AMOSTRA 2026-12-07 endlevel: 0287->027e->0278->0580)
 LEVEL_CHAINS = {   # (mundo, cenário) -> [nó de conclusão, ...] por ordem de jogo; o NÍVEL
                    #   = posição+1 (o f0 de fim de cenário é o L3 — CHECKS §4/§7)
-    ("lionking", 3): [0x41400469],   # semente: L1 concluído 14:39:30 antes de a cadeia arrancar
+    ("lionking", 3): [0x41400469, 0x41400463, 0x4140045D],  # AMOSTRA 2026-11-12 (0469->0463->045d->0580)
+    ("lionking", 1): [0x4140031F, 0x41400325, 0x4140032B],  # AMOSTRA 2026-11-12 (031f->0325->032b->0580)
+    ("lionking", 2): [0x414003D9, 0x414003DF, 0x414003E5],  # AMOSTRA 2026-11-12 (03d9->03df->03e5->0580)
+    ("piratas", 1): [0x4140015F, 0x41400160, 0x41400161],   # provado (015f->0160->0161->0580)
+    ("piratas", 2): [0x41400427, 0x4140042D, 0x41400433],   # provado (CURSOR_POS)
+    ("piratas", 3): [0x41400445, 0x4140043F, 0x41400439],   # AMOSTRA 2026-11-11 (CURSOR_POS)
     # Aladdin: cadeias completas (AMOSTRA 2026-11-28) — sem isto, um cliente reiniciado a meio do
     #   cenário começa a contar no nó errado (aconteceu no S2: 02ee foi dado como L1)
     ("aladdin", 1): [0x41400234, 0x41400270, 0x4140026B],
     ("aladdin", 2): [0x414002E8, 0x414002EE, 0x4140033F],
-    ("aladdin", 3): [0x414002DE],
+    ("aladdin", 3): [0x414002DE, 0x41400331, 0x41400338],   # AMOSTRA 2026-11-29
+    ("walle", 1): [0x41400307, 0x4140030D, 0x41400313],     # AMOSTRA 2026-12-02
+    ("walle", 2): [0x4140024D, 0x41400267, 0x41400268],     # AMOSTRA 2026-12-02
+    ("walle", 3): [0x4140026A, 0x41400269, 0x41400319],     # AMOSTRA 2026-12-02
+    ("monsters", 1): [0x414002CD, 0x414002D3, 0x414002E3],  # AMOSTRA 2026-11-29/12-05
+    ("monsters", 2): [0x41400457, 0x41400451, 0x4140044B],  # AMOSTRA 2026-12-05
+    ("monsters", 3): [0x414002E1, 0x414002F4, 0x41400300],  # AMOSTRA 2026-12-05
+    ("alice", 1): [0x41400385, 0x4140039F, 0x414003A9],     # AMOSTRA 2026-12-07 (endlevel)
+    ("alice", 2): [0x414003AF, 0x414003B5, 0x414003BB],     # AMOSTRA 2026-12-07 (endlevel)
+    ("alice", 3): [0x41400287, 0x4140027E, 0x41400278],     # AMOSTRA 2026-12-07 (endlevel)
 }
 
 # --- colectáveis (FRASCOS) → data/collectables.json — CHECKS.md §8 ---
@@ -399,18 +477,39 @@ CURSOR_POS = {   # nó da cadeia -> (mundo, cenário a JOGAR); o NÍVEL vem do u
     0x41400580: ("piratas", None),
     0x41400385: ("alice", 1),      # ids corrigidos pela rotação 2026-11-11 (DESBLOQUEIO §4)
     0x4140039F: ("alice", 1),      #   + L1 de Alice dado pela conclusão 14:56 (0385 -> 039f)
+    0x414003A9: ("alice", 1),      # S1 amostra 2026-12-07 (0385->039f->03a9->0580)
+    0x414003AF: ("alice", 2),      # S2 L1 (frasco 0x64d19011, 2026-12-07; "próximo" no fim do S1)
+    0x414003B5: ("alice", 2), 0x414003BB: ("alice", 2),  # S2 amostra 2026-12-07 (03af->03b5->03bb->0580)
+    0x41400287: ("alice", 3), 0x4140027E: ("alice", 3), 0x41400278: ("alice", 3),  # S3 amostra 2026-12-07
+                                   #   (0287->027e->0278->0580; frasco 0x64d12011 no L1)
     0x4140031F: ("lionking", 1),
+    0x41400325: ("lionking", 1), 0x4140032B: ("lionking", 1),  # S1 amostra 2026-11-12 (031f->0325->032b->0580)
     0x414003D9: ("lionking", 2), 0x414003DF: ("lionking", 2), 0x414003E5: ("lionking", 2),  # S2 amostra 2026-11-12
     0x41400469: ("lionking", 3), 0x41400463: ("lionking", 3), 0x4140045D: ("lionking", 3),  # S3 amostra (0469->0463->045d->0580)
     0x414002CD: ("monsters", 1),
+    0x414002D3: ("monsters", 1), 0x414002E3: ("monsters", 1),  # S1 amostra 2026-11-29/12-05 (02cd->02d3->02e3->0580)
+    0x41400457: ("monsters", 2),   # S2 L1 (frascos 0x64d1c011/12/13, 2026-12-05)
+    0x41400451: ("monsters", 2), 0x4140044B: ("monsters", 2),  # S2 amostra 2026-12-05 (0457->0451->044b->0580)
+    0x414002E1: ("monsters", 3),   # S3 L1 — por analogia (3.ª entrada de WORLDS, como Aladdin/Wall-E)
+    0x414002F4: ("monsters", 3), 0x41400300: ("monsters", 3),  # S3 amostra 2026-12-05 (02e1->02f4->0300->0580)
     0x41400234: ("aladdin", 1),
+    0x41400270: ("aladdin", 1), 0x4140026B: ("aladdin", 1),  # S1 L2/L3 (cadeia LEVEL_CHAINS, AMOSTRA 2026-11-28)
     0x414002E8: ("aladdin", 2), 0x414002EE: ("aladdin", 2), 0x4140033F: ("aladdin", 2),  # S2 amostra 2026-11-28 (02e8->02ee->033f->0580)
     0x414002DE: ("aladdin", 3),    # S3 L1 (frasco 0x64d18013, 2026-11-28)
+    0x41400331: ("aladdin", 3), 0x41400338: ("aladdin", 3),  # S3 amostra 2026-11-29 (02de->0331->0338->0580)
     0x41400307: ("walle", 1),
+    0x4140030D: ("walle", 1), 0x41400313: ("walle", 1),  # S1 amostra 2026-12-02 (0307->030d->0313->0580)
+    0x4140024D: ("walle", 2),      # S2 L1 (frascos 0x64d14012/13, 2026-12-02)
+    0x41400267: ("walle", 2), 0x41400268: ("walle", 2),  # S2 amostra 2026-12-02 (024d->0267->0268->0580)
+    0x4140026A: ("walle", 3),      # S3 L1 — "próximo a desbloquear" no fim do S2 (2026-12-02)
+    0x41400269: ("walle", 3), 0x41400319: ("walle", 3),  # S3 amostra 2026-12-02 (026a->0269->0319->0580)
 }
 JAR_BASE_POS = {   # base do uid (cid & 0xFFFFF000) -> (mundo, cenário) — calibrada por amostra:
     # o UID MANDA (derrota cursors estaleiros); calibra na 1.ª amostra de cada base com o cursor.
     0x64D27000: ("piratas", 1), 0x64D28000: ("piratas", 2), 0x64D29000: ("piratas", 3),
+    0x64D12000: ("alice", 3),      # AMOSTRA 2026-12-07 (0x64d12011, S3L1 — nível 0x41400287)
+    0x64D19000: ("alice", 2),      # AMOSTRA 2026-12-07 (0x64d19011, S2L1 — nível 0x414003af).
+                                   #   Alice: S1 1A, S2 19 — sem padrão +0x1000 (18 = Aladdin S3)
     0x64D1A000: ("alice", 1),      # AMOSTRA 2026-11-11 (0x64d1a011/12/13 — nibble A ≠ 7)
     0x64D1F000: ("lionking", 1),   # AMOSTRA 2026-11-11 (0x64d1f013, S1L1 — nibble F)
     0x64D20000: ("lionking", 2),   # AMOSTRA 2026-11-12 (0x64d20011, S2L1 — base derivada S1+0x1000)
@@ -420,7 +519,12 @@ JAR_BASE_POS = {   # base do uid (cid & 0xFFFFF000) -> (mundo, cenário) — cal
     0x64D18000: ("aladdin", 3),    # AMOSTRA 2026-11-28 (0x64d18013, S3L1 — nível 0x414002de; antes
                                    #   dado como S2 por engano). Aladdin: S1 13, S2 17, S3 18 — sem padrão +0x1000
     0x64D1B000: ("monsters", 1),   # AMOSTRA 2026-11-11 (0x64d1b012, S1L1 — nibble B)
+    0x64D1C000: ("monsters", 2),   # AMOSTRA 2026-12-05 (0x64d1c011/12/13, S2L1 — nível 0x41400457)
+    0x64D1D000: ("monsters", 3),   # AMOSTRA 2026-12-05 (0x64d1d013, S3L1 — nível 0x414002e1)
     0x64D16000: ("walle", 1),      # AMOSTRA 2026-11-11 (0x64d16013, S1L1 — nibble 6) — 6/6!
+    0x64D14000: ("walle", 2),      # AMOSTRA 2026-12-02 (0x64d14012/13, S2L1 — nível 0x4140024d).
+                                   #   Wall-E: S1 16, S2 14 — sem padrão +0x1000 (17/18 = Aladdin)
+    0x64D15000: ("walle", 3),      # AMOSTRA 2026-12-02 (0x64d15011/12/13, S3L1 — nível 0x4140026a)
 }
 
 def _is_jar(cid):
@@ -436,7 +540,8 @@ def _is_jar(cid):
 # a fila é só preenchida pela consola de comandos. Itens da fila: ("set", id, estado) | ("money", n).
 CAVE_INT3 = 63                     # offset fixo do int3 (todos os códigos são preeaté aqui com NOPs)
 CAVE_SCRATCH = 0x80                # dword onde a cave da carteira guarda o valor ANTES do add
-MONEY_CAP, MONEY_DEFAULT = 999999, 10000   # semelhante ao debug próprio "Get Rich Quick!" do jogo
+MONEY_CAP, MONEY_DEFAULT = 999999, 10000
+WORLD_PRICE_MAX = 9999999          # acima de MONEY_CAP = mundo impossível de comprar com moedas   # semelhante ao debug próprio "Get Rich Quick!" do jogo
 _REMOTE = {"queue": [], "resume": None, "cave": None}
 
 def _finish_cave(code, cave):
@@ -476,6 +581,13 @@ def _cave_money(cave, amount, get_addr, set_addr, obj, stat):
     code += b"\x68" + s                             # push statId
     code += b"\xB9" + o                             # mov ecx, obj
     code += _call_rel32(cave, code, set_addr)       # call Set
+    code += b"\x61\x9D"                             # popad / popfd
+    return _finish_cave(code, cave)
+
+def _cave_call0(cave, target):
+    """chamada __cdecl sem argumentos (ex.: "End Level" do próprio jogo, builds.py end_level)."""
+    code = bytearray(b"\x9C\x60")                  # pushfd / pushad
+    code += _call_rel32(cave, code, target)
     code += b"\x61\x9D"                             # popad / popfd
     return _finish_cave(code, cave)
 
@@ -545,21 +657,33 @@ def _on_cave_return(dbg, ctx):
     _REMOTE["resume"] = None
     n = len(_REMOTE["queue"])
     if item[0] == "dialog":
-        log(f"[DIALOGO] pedido de diálogo nativo enviado: \"{item[1]}\""
-            + (" + pedido de pausa" if item[2] else ""))
+        log(f"[DIALOG] native dialog request sent: \"{item[1]}\""
+            + (" + pause request" if item[2] else ""))
     elif item[0] == "pause":
-        log(f"[DIALOGO] pedido de {'pausa' if item[1] else 'retoma'} enviado")
+        log(f"[DIALOG] {'pause' if item[1] else 'resume'} request sent")
+    elif item[0] == "endlevel":
+        log('[DEBUG] game "End Level" executed (no effect in the hub/menu)')
+    elif item[0] == "kill":
+        log(f"[DEATHLINK] killed by DeathLink ({item[1]})")
+    elif item[0] == "pickup":
+        ok = dbg.u32(_REMOTE["cave"] + CAVE_RES)
+        log(f"[TRAP] pickup {item[1]:#010x} x{item[2]} "
+            + ("spawned at the player's feet" if ok else "NOT spawned (no character)"))
+    elif item[0] == "enemy":
+        ent = dbg.u32(_REMOTE["cave"] + CAVE_RES)
+        log(f"[TRAP] enemy {item[1]['cls']} " + (f"spawned (entity {ent:#x})" if ent
+                                                   else "NOT spawned (the spawner refused)"))
     elif item[0] == "money":
         before = dbg.u32(_REMOTE["cave"] + CAVE_SCRATCH)
         if before is None:
-            log(f"[DINHEIRO] +{item[1]} aplicado (valor anterior ilegível)")
+            log(f"[MONEY] +{item[1]} applied (previous value unreadable)")
         else:
             after = max(0, min(before + item[1], MONEY_CAP))
-            log(f"[DINHEIRO] carteira {before} -> {after} (+{item[1]}; cap {MONEY_CAP})")
+            log(f"[MONEY] wallet {before} -> {after} (+{item[1]}; cap {MONEY_CAP})")
     else:
         cid, state = item[1], item[2]
-        log(f"[CMD] SetContentLockedState({cid:#010x}, {state}) executado no processo "
-            f"({n} na fila)")
+        log(f"[CMD] SetContentLockedState({cid:#010x}, {state}) executed in the process "
+            f"({n} queued)")
     return True
 
 # --- inbox do Archipelago (fase 2 da beta): a ponte (ap/bridge.py) escreve, o mod aplica ---
@@ -574,6 +698,7 @@ _inbox_sig = None            # (mtime_ns, size) — só rele o inbox quando muda
 # após `game started`, 10157 moedas perdidas). Sinal de "perfil carregado" = 1.ª leitura do cadeado
 # pela UI (on_lock_check, lista de mundos/loja) — em todas as sessões chega 45-70 s após o arranque.
 _PROFILE_READY = [False]
+SHOW_PROGRESS_ON_MENU = True     # mostra as páginas de progresso ao chegar ao menu (cmd `progress`)
 _coins_deferred_logged = [False]
 
 def _mark_profile_ready():
@@ -582,7 +707,10 @@ def _mark_profile_ready():
         return
     _PROFILE_READY[0] = True
     _inbox_sig = None            # força reler o inbox: pode ter moedas adiadas à espera
-    log("[AP] perfil carregado (UI do cadeado) — moedas do Archipelago já podem ser aplicadas")
+    log("[AP] profile loaded (lock UI) — Archipelago coins can now be applied")
+    dbg = _HUD.get("dbg")
+    if dbg is not None and SHOW_PROGRESS_ON_MENU:
+        cmd_progress(dbg, auto=True)      # páginas de checks em falta (mundos / costumes)
 
 def _apply_inbox_entry(dbg, e):
     """Aplica UMA entrada do inbox; devolve mensagem de erro ou None."""
@@ -591,12 +719,33 @@ def _apply_inbox_entry(dbg, e):
         try:
             qty = int(e.get("qty"))
         except (TypeError, ValueError):
-            return f"qty inválido ({e.get('qty')!r})"
+            return f"invalid qty ({e.get('qty')!r})"
         if not 0 < qty <= 100_000:
-            return f"qty fora do intervalo 1..100000 ({qty})"
+            return f"qty out of range 1..100000 ({qty})"
         _REMOTE["queue"].append(("money", qty))
-        log(f"[AP] +{qty} moedas do Archipelago — na fila da carteira")
-        _hud(f"Received: {qty} coins", "item")
+        # desligado (pedido do utilizador): aviso de moedas recebidas — a mensagem do AP já diz
+        # "X sent Coins_500 to <tu>"; descomentar para voltar a mostrar
+        # log(f"[AP] +{qty} moedas do Archipelago — na fila da carteira")
+        # _hud(f"Received: {qty} coins", "item")
+        return None
+    if cmd == "pickup":                   # Level_Up_Star / Random_PowerUp (só chega cá em jogo)
+        what = e.get("name")
+        if what == "star":
+            cmd_star(dbg, 1)
+            _hud_local("Received: Level-up star", "item")
+        elif what == "powerup":
+            cmd_powerup(dbg)
+            _hud_local("Received: Random power-up", "item")
+        else:
+            return f"unknown pickup ({what!r})"
+        return None
+    if cmd == "death":                    # DeathLink recebido (ignorado fora de um nível)
+        cmd_deathlink_kill(dbg, e.get("source") or "?", e.get("cause") or "", e.get("ts"))
+        return None
+    if cmd == "trap":                     # ignorado (só log) se não estiveres num nível
+        if e.get("name") != "monsters":
+            return f"unknown trap ({e.get('name')!r})"
+        cmd_trap_monsters(dbg)
         return None
     if cmd in ("world", "costume"):
         name = e.get("name")
@@ -604,19 +753,19 @@ def _apply_inbox_entry(dbg, e):
             try:
                 name = f"{int(e['id'], 0):#010x}"
             except (TypeError, ValueError):
-                return f"id inválido ({e['id']!r})"
+                return f"invalid id ({e['id']!r})"
         tgt = _parse_target(name) if name else None
         if tgt is None:
-            return f"alvo desconhecido ({name!r})"
+            return f"unknown target ({name!r})"
         if cmd == "world" and tgt[0] != "world":
-            return f"cmd world mas o alvo '{name}' é {tgt[0]}"
+            return f"cmd world but target '{name}' is {tgt[0]}"
         if cmd == "costume" and tgt[0] not in ("costume", "id"):
-            return f"cmd costume mas o alvo '{name}' é {tgt[0]}"
+            return f"cmd costume but target '{name}' is {tgt[0]}"
         cmd_unlock(dbg, name)
-        log(f"[AP] inbox {cmd} '{name}' aplicado")
-        _hud(f"Received: {'World' if cmd == 'world' else 'Costume'} {_hud_name(name)}", "item")
+        log(f"[AP] inbox {cmd} '{name}' applied")
+        _hud_local(f"Received: {'World' if cmd == 'world' else 'Costume'} {_hud_name(name)}", "item")
         return None
-    return f"cmd desconhecido ({cmd!r})"
+    return f"unknown cmd ({cmd!r})"
 
 def _poll_inbox(dbg):
     """Processa data/inbox.json (ponto de entrada: dispatch do try_remote — menu e jogo)."""
@@ -647,22 +796,25 @@ def _poll_inbox(dbg):
         if e.get("cmd") == "coins" and not _PROFILE_READY[0]:
             deferred.append(e)
             continue
+        if e.get("cmd") == "pickup":         # estrela/powerup: só a meio de um nível (fica no inbox)
+            deferred.append(e)
+            continue
         err = _apply_inbox_entry(dbg, e)
         rec = dict(e, applied_at=_now())
         if err:
             rec["error"] = err
-            log(f"[AP] inbox rejeitado ({e.get('uuid', '?')}): {err}")
+            log(f"[AP] inbox rejected ({e.get('uuid', '?')}): {err}")
             _hud("Archipelago item rejected (see console)", "warn")
         applied.append(rec)
         n += 1
     if deferred and not _coins_deferred_logged[0]:
         _coins_deferred_logged[0] = True
-        log(f"[AP] {len(deferred)} entrada(s) de moedas adiada(s) até o perfil carregar "
-            f"(ficam em inbox.json)")
+        log(f"[AP] {len(deferred)} coin entr(ies) deferred until the profile loads "
+            f"(kept in inbox.json)")
     if n:
         _json_write(INBOX_DONE_PATH, done)
         _json_write(INBOX_PATH, {"version": 1, "entries": deferred})
-        log(f"[AP] inbox: {n} entrada(s) processada(s) -> inbox.applied.json")
+        log(f"[AP] inbox: {n} entr(ies) processed -> inbox.applied.json")
 
 def try_remote(dbg, ctx):
     """Se há chamadas pendentes, desvia o contexto para a cave; devolve True se desviou."""
@@ -685,17 +837,32 @@ def try_remote(dbg, ctx):
         build = lambda cave: _cave_dialog(cave, item[1], item[2], b)
     elif item[0] == "pause":
         build = lambda cave: _cave_pause(cave, item[1], b)
+    elif item[0] == "endlevel":
+        build = lambda cave: _cave_call0(cave, b["end_level"])
+    elif item[0] == "kill":                            # DeathLink: só em jogo, senão descarta
+        ok, why = _in_level(dbg)
+        if not ok or not b.get("instant_death"):
+            _REMOTE["queue"].pop(0)
+            log(f"[DEATHLINK] death ignored at execution — {why or 'unavailable in this build'}")
+            return False
+        _DL["suppress_until"] = time.monotonic() + DEATHLINK_ECHO_S   # esta morte não volta a sair
+        build = lambda cave: _cave_call0(cave, b["instant_death"])
+    elif item[0] in ("pickup", "enemy"):
+        build = _trap_build(dbg, item)
+        if build is None:                              # já não estás em jogo: descarta
+            _REMOTE["queue"].pop(0)
+            return False
     else:                                              # money
         if not b.get("stat_get") or not b.get("wallet_obj"):
             _REMOTE["queue"].pop(0)
-            log("[DINHEIRO] endereços do wallet indisponíveis nesta build — descartado")
+            log("[MONEY] wallet addresses unavailable in this build — discarded")
             return False
         build = lambda cave: _cave_money(cave, item[1], b["stat_get"], b["stat_set"],
                                          b["wallet_obj"], b["wallet_stat"])
     if _REMOTE["cave"] is None:
         cave = dbg.alloc_cave()
         if not cave:
-            log("[CMD] falhou a alocar a cave — chamadas remotas descartadas")
+            log("[CMD] failed to allocate the cave — remote calls discarded")
             _REMOTE["queue"].clear()
             return False
         _REMOTE["cave"] = cave
@@ -748,7 +915,7 @@ def _content_items(dbg, cid):
 def _content_complete(dbg, cid):
     """True se o id está em TODOS os managers. A UI lê um manager específico: um Set cedo (durante
     o rebuild do conteúdo) pode ter ido só para outros managers — a sessão 23:39 ficou em limbo
-    (o comando via "desbloqueado" mas o cartão lia "sem item") — daí contar como faltante."""
+    (o comando via "desbloqueado" mas o cartão lia "no item") — daí contar como faltante."""
     n = dbg.u32(MGR_COUNT)
     n = n if n and n <= 64 else 1          # sem conteúdo carregado: qualquer id conta como faltante
     return len(_content_items(dbg, cid)) >= n
@@ -764,7 +931,7 @@ def set_content_state(dbg, ids, state):
             val = st[0] if st else None
             if val != state:
                 dbg.write(item + 0x10, bytes((state,)))
-                log(f"{tag} item {item:#x} de {cid:#010x}: estado {val} -> {state}")
+                log(f"{tag} item {item:#x} of {cid:#010x}: state {val} -> {state}")
     return missing
 
 _reassert_at = [0.0]                # (monotonic) throttle do re-assert — ver try_remote
@@ -785,10 +952,10 @@ def _reassert_purchase_items(dbg):
             _REMOTE["queue"].append(("set", cid, 1))
             if cid not in _reassert_logged:
                 _reassert_logged.add(cid)
-                log(f"[LOCK] possibilidade {cid:#010x}{_label(cid)} incompleta — Set(1) re-enfileirado")
+                log(f"[LOCK] purchase option {cid:#010x}{_label(cid)} incomplete — Set(1) re-queued")
 
 def unlock_items(dbg, snapshot=False, ids=None):
-    """Aplica o desbloqueio seletivo (UNLOCK_IDS), ou loga [ESTADOS] com o estado dos ids."""
+    """Aplica o desbloqueio seletivo (UNLOCK_IDS), ou loga [STATES] com o estado dos ids."""
     if not snapshot:
         for cid in set_content_state(dbg, UNLOCK_IDS, 0) if UNLOCK_IDS else ():
             # arranque: o Set pode ter corrido antes de o conteúdo terminar de carregar e o load
@@ -801,7 +968,7 @@ def unlock_items(dbg, snapshot=False, ids=None):
     for cid in sorted(ids if ids is not None else WORLD_IDS):
         vals = [dbg.read(item + 0x10, 1) for item in _content_items(dbg, cid)]
         snap += [f"{cid & 0xFFFFF:#x}={st[0] if st else '?'}" for st in vals] or [f"{cid & 0xFFFFF:#x}=?"]
-    log("[ESTADOS] " + " ".join(snap))   # "=?" (ou tudo "?") = o conteúdo ainda não carregou / walk falhou
+    log("[STATES] " + " ".join(snap))   # "=?" (ou tudo "?") = o conteúdo ainda não carregou / walk falhou
 
 # --- preços (reproduz sub_491DF0 em Python, só com leituras) — docs/COSTUMES.md §4 ---
 # Todos os mapas são da mesma família: count [m+8], base [m+0xC], entradas 8B {chave, valor}
@@ -884,7 +1051,7 @@ def _apply_world_price(dbg, value):
             changed.append(f"{key & 0xFFFFF:#x}:{old}->{value}")
         n += 1
     if n and changed:
-        log(f"[PRECO] tiles actualizados para {value} ({', '.join(changed)})")
+        log(f"[PRICE] tiles updated to {value} ({', '.join(changed)})")
     return n > 0
 
 def _try_world_price(dbg):
@@ -896,10 +1063,10 @@ def _try_world_price(dbg):
 # Nos sites "call sub_492CA0" (builds.py: lock_check_sites) a chave (id) está em [esp] e o mapa em ECX
 # no momento do bp — resolvemos o estado exatamente como a leitura vai resolver e logamos.
 _UISTATE_SEEN = set()
-_STATE_TXT = {0: "ABERTO", 1: "FECHADO"}
+_STATE_TXT = {0: "OPEN", 1: "CLOSED"}
 
 def _state_via_map(dbg, map_ptr, cid):
-    """Estado que a leitura da UI vai ver: 0/1, "sem item" ou "?" (mapa ainda não pronto)."""
+    """Estado que a leitura da UI vai ver: 0/1, "no item" ou "?" (mapa ainda não pronto)."""
     if not map_ptr:
         return "?"
     cnt, base = dbg.u32(map_ptr + 8), dbg.u32(map_ptr + 0xC)
@@ -916,10 +1083,10 @@ def _state_via_map(dbg, map_ptr, cid):
         else:
             hi = mid
     if lo >= cnt or dbg.u32(base + 8 * lo) != cid:
-        return "sem item"
+        return "no item"
     item = dbg.u32(base + 8 * lo + 4)
     if not item:
-        return "sem item"
+        return "no item"
     st = dbg.read(item + 0x10, 1)
     return st[0] if st else "?"
 
@@ -938,11 +1105,13 @@ def on_lock_check(dbg, ctx):           # bp no "call sub_492CA0" do widget/gate
     if cid is None:
         return False
     state = _state_via_map(dbg, ctx.Ecx, cid)
+    if _is_costume(cid) and state in (0, 1, "no item"):
+        _COSTUME_STATE[cid] = state     # último estado visto pela UI — p/ o aviso da loja
     key = (ctx.Eip, cid, state)
     if key in _UISTATE_SEEN:            # a UI repete a ~30 Hz — log só na primeira vez/por mudança
         return False
     _UISTATE_SEEN.add(key)
-    txt = _STATE_TXT.get(state, state if isinstance(state, str) else f"estado {state}")
+    txt = _STATE_TXT.get(state, state if isinstance(state, str) else f"state {state}")
     log(f"[UI] {txt} — {cid:#010x}{_label(cid)} (site {ctx.Eip:#x})")
     return False
 
@@ -970,7 +1139,7 @@ def on_content_name(dbg, ctx):      # __cdecl id -> nome; só nos interessa a ca
     lo, hi = dbg.build["text"]
     if ret is None or not (lo <= ret < hi):
         # entrada por tail-jump: [esp] não é endereço de retorno — armar aqui meteria 0xCC no heap
-        raw(f"CONTENT_NAME id={cid:#010x} retorno fora do .text ({_hx(ret)}) — bp ignorado")
+        raw(f"CONTENT_NAME id={cid:#010x} return outside .text ({_hx(ret)}) — bp ignored")
         return False
     def got_name(d, c):
         gid = d.u32(c.Esp)
@@ -978,10 +1147,10 @@ def on_content_name(dbg, ctx):      # __cdecl id -> nome; só nos interessa a ca
             return False
         S.world_names[gid] = _cstr(d, c.Eax)
         # caller = endereço de retorno (onde o jogo pede nomes) — lista de seleção?
-        log(f"[MUNDO] id {gid:#010x} = \"{S.world_names[gid]}\" (caller {c.Eip:#x})")
+        log(f"[WORLD] id {gid:#010x} = \"{S.world_names[gid]}\" (caller {c.Eip:#x})")
         return False
     if ret not in dbg.bps:
-        log(f"[bp] content_name regressa a {ret:#x} (armar bp de retorno)")
+        log(f"[bp] content_name returns to {ret:#x} (arming return bp)")
     dbg._on_return(ret, got_name)
     return False
 
@@ -1000,15 +1169,15 @@ def on_selection_query(dbg, ctx):   # GetContentLockedState (fastcall): id em EC
         _HOVER_SEEN.add(key)
         raw(f"LOCKQ {cid:#010x} ret={_hx(caller)}")
         if cid & WORLD_MASK == WORLD_CAT:
-            log(f"[SELECAO] mundo {cid:#010x}{_label(cid)} (caller {_hx(caller)})")
+            log(f"[SELECT] world {cid:#010x}{_label(cid)} (caller {_hx(caller)})")
     if FORCE_UNLOCK or cid in UNLOCK_IDS:
         # saltar a função inteira e devolver 0 = "não bloqueado" (fastcall, sem args na pilha)
         if not FORCE_UNLOCK and cid not in _reported_seletivo:
             _reported_seletivo.add(cid)
-            log(f"[UNLOCK] desbloqueio seletivo de {cid:#010x}")
+            log(f"[UNLOCK] selective unlock of {cid:#010x}")
         lo, hi = dbg.build["text"]
         if caller is None or not (lo <= caller < hi):
-            raw(f"BYPASS id={cid:#010x} retorno fora do .text ({_hx(caller)}) — ignorado")
+            raw(f"BYPASS id={cid:#010x} return outside .text ({_hx(caller)}) — ignored")
             return False
         ret = caller
         ctx.Eax, ctx.Eip, ctx.Esp = 0, ret, ctx.Esp + 4
@@ -1019,8 +1188,8 @@ def on_set_content_locked(dbg, ctx):  # SetContentLockedState (fastcall): id em 
     cid, state = ctx.Ecx, ctx.Edx & 0xFF
     ret = dbg.u32(ctx.Esp)
     if _progress_block(dbg, cid, state, ret):
-        log(f"[BLOCK] progressão tentou desbloquear {cid:#010x}{_label(cid)} via "
-            f"SetContentLockedState (caller {_hx(ret)}) — ignorado")
+        log(f"[BLOCK] progression tried to unlock {cid:#010x}{_label(cid)} via "
+            f"SetContentLockedState (caller {_hx(ret)}) — ignored")
         ctx.Eip, ctx.Esp = ret, ctx.Esp + 4    # núcleo é `retn` puro (0x5DFA52)
         return True
     log(f"[UNLOCK] SetContentLockedState({cid:#010x}, {state})")
@@ -1052,14 +1221,14 @@ def on_content_setter(dbg, ctx):   # sub_491CA0 (thiscall): [esp+4]=uid, [esp+8]
         return False
     raw(f"SETITEM uid={uid:#010x} arg2={arg2} ret={_hx(ret)}")
     if arg2 == 2 and _progress_block(dbg, uid, 0, ret):
-        log(f"[BLOCK] progressão tentou desbloquear {uid:#010x}{_label(uid)} via "
-            f"ContentSetter (caller {_hx(ret)}) — ignorado")
+        log(f"[BLOCK] progression tried to unlock {uid:#010x}{_label(uid)} via "
+            f"ContentSetter (caller {_hx(ret)}) — ignored")
         ctx.Eip, ctx.Esp = ret, ctx.Esp + 12   # emula o `retn 8` (0x491D38)
         return True
     if arg2 in (1, 2) and (uid, arg2) not in _SETITEM_SEEN:
         _SETITEM_SEEN.add((uid, arg2))         # a UI/widget pode repetir — loga 1× por id/direcção
         log(f"[SETITEM] {uid:#010x}{_label(uid)} "
-            f"{'desbloqueado' if arg2 == 2 else 'bloqueado'} (caller {_hx(ret)})")
+            f"{'unlocked' if arg2 == 2 else 'locked'} (caller {_hx(ret)})")
     return False
 
 _SETITEM_SEEN = set()
@@ -1078,25 +1247,75 @@ def on_scenary_end(dbg, ctx):      # thiscall: ECX = objeto (id actual em this+0
     if idx is not None and cnt is not None and 0 <= idx < cnt - 1:
         nxt = dbg.u32(SCENARY_ARR + 8 * idx)
     S.scenary_end = True
-    log(f"[CENARIO] fim de cenário! id actual {_hx(cur)} | próximo a desbloquear {_hx(nxt)}")
+    log(f"[SCENARIO] end of scenario! current id {_hx(cur)} | next to unlock {_hx(nxt)}")
     return False
 
 # --- gate de compra (COSTUMES.md §5) ---
 _AFFORD_REPORTED = set()
+# --- estado do costume na loja: ao seleccionar um costume mostra "Can buy / Already bought /
+# Cannot buy" (log + overlay). O uid seleccionado vem do mesmo bp do "pode-comprar?" (30 Hz) —
+# só reage quando a selecção MUDA. Estado (comprado?) = o último que a UI leu (on_lock_check).
+SHOW_COSTUME_STATUS = True
+_COSTUME_STATE = {}                 # uid -> 0 (aberto) | 1 (fechado) | "no item"
+_SHOP_SEL = {"uid": None}
+
+def _live_costume_state(uid):
+    """Estado actual do costume nos managers do jogo (0 = desbloqueado/comprado) ou None."""
+    dbg = _HUD.get("dbg")
+    if dbg is None:
+        return None
+    for item in _content_items(dbg, uid):
+        st = dbg.read(item + 0x10, 1)
+        if st:
+            return st[0]
+    return None
+
+def _costume_status(uid):
+    live = _live_costume_state(uid)
+    if live is not None:
+        _COSTUME_STATE[uid] = live
+    if _COSTUME_STATE.get(uid) == 0:
+        return "Already bought", "item"
+    if uid in PURCHASE_IDS or uid in AUTO_OWN_COSTUMES or not GATE_COSTUME_PURCHASE:
+        return "Can buy", "check"
+    return "Cannot buy (not received from Archipelago)", "warn"
+
+def _shop_selection(uid, shop_site):
+    if not SHOW_COSTUME_STATUS or uid == _SHOP_SEL["uid"]:
+        return
+    if not _is_costume(uid):
+        if shop_site:                   # loja sem selecção (0xFFFFFFFF) — volta a avisar depois
+            _SHOP_SEL["uid"] = None
+        return
+    _SHOP_SEL["uid"] = uid
+    txt, kind = _costume_status(uid)
+    name = next((n for n, v in COSTUMES.items() if v == uid), None)
+    shown = name.replace("_", " ").title() if name else f"{uid:#010x}"
+    log(f"[SHOP] {uid:#010x}{_label(uid)} — {txt} (UI state: {_COSTUME_STATE.get(uid, '?')})")
+    _hud(f"{shown}: {txt}", kind)
+
+def on_costume_menu(dbg, ctx):        # 0x62EAD4 (mapa/loja): EDI = CostumeInfo mostrado, uid em +8
+    try:
+        info = ctx.Edi
+        uid = dbg.u32(info + 8) if info else None
+        _shop_selection(uid if _is_costume(uid) else None, True)
+    except Exception as e:
+        raw(f"SHOP error {e!r}")
+    return False
 
 def on_afford_check(dbg, ctx):      # "pode-comprar?" a MEIO — o uid já vem nos registos do jogo:
     # sub_630370 (loja): EAX = uid em 0x6303ED (0xFFFFFFFF = sem selecção);
     # sub_5187A0 (widget): ECX = uid em 0x5187D1. Sem reproduzir leituras — a versão anterior
     # (entrada + mapa reproduzido) dava uid=? a 30 Hz (stack/chave vazia no render) e nunca bloqueava.
+    uid = next((r for r in (ctx.Eax, ctx.Ecx) if _uid_like(r)), None)
     if not GATE_COSTUME_PURCHASE and not GATE_WORLD_PURCHASE:
         return False
-    uid = next((r for r in (ctx.Eax, ctx.Ecx) if _uid_like(r)), None)
     if uid is None or not _purchase_denied(uid):
         return False
     if uid not in _AFFORD_REPORTED:         # este bp dispara a ~30 Hz — loga 1× por uid
         _AFFORD_REPORTED.add(uid)
-        extra = " (mundos: só comandos/AP)" if uid & 0x3FF00000 in (TILE_CAT, WORLD_CAT) else ""
-        log(f"[BLOCK] {uid:#010x}{_label(uid)} fora da allow-list — \"pode-comprar\" = falso{extra}")
+        extra = " (worlds: commands/AP only)" if uid & 0x3FF00000 in (TILE_CAT, WORLD_CAT) else ""
+        log(f"[BLOCK] {uid:#010x}{_label(uid)} outside the allow-list — \"can-buy\" = false{extra}")
     if ctx.Eip == dbg.build.get("afford_check"):         # sub_630370: epílogo com frame pointer
         epi = dbg.build.get("afford_check_epilogue")     #   pop edi/esi/ebx; mov al,bl; … (bl=0 → 0)
         if not epi or ctx.Ebp is None:
@@ -1122,8 +1341,8 @@ def on_purchase_commit(dbg, ctx):   # 0x62E781: sub_62E630 a meio — preço já
     epi = dbg.build.get("purchase_gate_epilogue")
     if not epi or ctx.Ebp is None:
         return False                    # sem epílogo/frame não há skip seguro — a UI já negou
-    log(f"[BLOCK] compra de {uid:#010x}{_label(uid)} negada (fora de PURCHASE_IDS) — "
-        f"sem débito e sem costume")
+    log(f"[BLOCK] purchase of {uid:#010x}{_label(uid)} denied (outside PURCHASE_IDS) — "
+        f"no charge and no costume")
     # epílogo = pop edi/esi/ebx; mov esp,ebp; pop ebp; retn — os pops leem do ESPRENTE e o
     # prologue faz `sub esp,2Ch` ANTES dos pushes → guardados em ebp-0x30 (ebx), -0x34 (esi),
     # -0x38 (edi), logo Esp tem de ser Ebp-0x38. Com Ebp-12 os pops comiam lixo dos locais e o
@@ -1145,8 +1364,8 @@ def on_world_purchase(dbg, ctx):    # 0x513D4A (sub_513B90): commit do mundo —
         return False
     if uid not in _WORLD_BLOCKED:
         _WORLD_BLOCKED.add(uid)
-        log(f"[BLOCK] compra de mundo {uid:#010x}{_label(uid)} negada (só comandos/AP) — "
-            f"sem débito e sem desbloqueio")
+        log(f"[BLOCK] world purchase of {uid:#010x}{_label(uid)} denied (commands/AP only) — "
+            f"no charge and no unlock")
     ctx.Eip = tgt                         # loc_513DD4: a própria saida de recusa do jogo
     return True
 
@@ -1169,7 +1388,7 @@ def _json_read(path, tag):
     except FileNotFoundError:
         return {}
     except ValueError as e:
-        log(f"[{tag}] {os.path.basename(path)} inválido ({e}) — a ignorar")
+        log(f"[{tag}] {os.path.basename(path)} invalid ({e}) — ignoring")
         return {}
 
 def _json_write(path, data):
@@ -1200,12 +1419,69 @@ def _hud(text, kind="info"):
             return
         import overlay
         # janela forçada: o dudbg conhece o hwnd; fullscreen (DU_WINDOWED=0): procura-se pelo pid
-        hwnd = dbg.hwnd or _HUD.get("hwnd") or overlay.find_game_window(getattr(dbg, "pid", 0))
+        hwnd = dbg.hwnd or _HUD.get("hwnd")
+        if not hwnd and time.monotonic() >= _HUD.get("next_find", 0):
+            _HUD["next_find"] = time.monotonic() + 1.0      # procura pelo pid no máx. 1x/s
+            hwnd = overlay.find_game_window(getattr(dbg, "pid", 0))
         if hwnd:
             _HUD["hwnd"] = hwnd
-            overlay.notify(hwnd, text, kind)
+        else:
+            # janela do jogo ainda não existe (ex.: "connected as" da ponte ao arranque) — a mensagem
+            # fica em espera no overlay e aparece quando a janela for encontrada (antes perdia-se)
+            overlay.set_window_finder(lambda: dbg.hwnd or overlay.find_game_window(getattr(dbg, "pid", 0)))
+        overlay.notify(hwnd, text, kind)
     except Exception as e:
         raw(f"overlay error: {e!r}")
+
+# avisos LOCAIS do mod ("Check: ...", "Received: World ...") — desligados: no jogo só aparecem as
+# mensagens do Archipelago (que já dizem o mesmo: "X sent Y to Z (Check_...)") e avisos.
+# True = voltar a mostrá-los (útil a jogar sem a ponte ligada).
+HUD_LOCAL_NOTICES = False
+
+def _hud_local(text, kind="info"):
+    if HUD_LOCAL_NOTICES:
+        _hud(text, kind)
+
+# mensagens do Archipelago -> overlay: a ponte (ap/bridge.py) acrescenta linhas JSON
+# {"text", "kind"} a data/ap_messages.jsonl; esta thread lê só as linhas novas (2x/s)
+AP_MESSAGES_PATH = os.path.join(os.path.dirname(HERE), "data", "ap_messages.jsonl")
+
+_AP_MSG_START = time.time()     # arranque do mod: mensagens com "ts" até 30 s antes ainda contam
+
+def _ap_messages_loop():
+    # 1.ª leitura: do início do ficheiro, mas só as linhas com "ts" recente — a ponte arranca ao
+    # mesmo tempo que o jogo e o "connected as" era escrito ANTES de o mod ler o tamanho (perdia-se)
+    pos, first = 0, True
+    while True:
+        time.sleep(0.5)
+        try:
+            size = os.path.getsize(AP_MESSAGES_PATH)
+        except OSError:
+            continue
+        if size < pos:                                 # a ponte recomeçou o ficheiro
+            pos = 0
+        if size == pos:
+            continue
+        try:
+            with open(AP_MESSAGES_PATH, "rb") as f:
+                f.seek(pos)
+                chunk = f.read(size - pos)
+        except OSError:
+            continue
+        end = chunk.rfind(b"\n")                       # só linhas completas
+        if end < 0:
+            continue
+        pos += end + 1
+        lines, first = chunk[:end].splitlines(), False if first else None
+        for ln in lines:
+            try:
+                m = json.loads(ln.decode("utf-8"))
+                if first is False and not (isinstance(m.get("ts"), (int, float))
+                                           and m["ts"] >= _AP_MSG_START - 30):
+                    continue                           # mensagem antiga (de outra sessão)
+                _hud(m["text"], m.get("kind", "info"))
+            except (ValueError, KeyError, TypeError):
+                pass
 
 HUD_WORLD_NAMES = {"piratas": "Pirates", "pirates": "Pirates", "alice": "Alice", "lionking": "Lion King",
                    "monsters": "Monsters, Inc.", "aladdin": "Aladdin", "walle": "WALL-E", "wall-e": "WALL-E"}
@@ -1225,7 +1501,7 @@ def _hud_check(name):
     t = t.replace("Costume_", "Costume ").replace("LevelUp", "Level Up ").replace("Scenary", "Scenario ")
     t = re.sub(r"Level(\d)", r"Level \1", t).replace("_", " ")
     t = re.sub(r"^Costume (\w)", lambda m: "Costume " + m.group(1).upper(), t)
-    return _hud("Check: " + t, "check")
+    return _hud_local("Check: " + t, "check")
 
 def _record_check(name, meta):
     """Grava UMA check única em data/checks.json (não repetível — ex.: level-up de costume).
@@ -1235,11 +1511,11 @@ def _record_check(name, meta):
     data.setdefault("version", 1)
     got = data.setdefault("checks", {})
     if name in got:
-        log(f"[CHECK] {name} já registada — ignorada")
+        log(f"[CHECK] {name} already recorded — ignored")
         return None
     got[name] = dict(meta, passed_at=_now())
     _json_write(CHECKS_PATH, data)
-    log(f"[CHECK] {name} registada em data/checks.json")
+    log(f"[CHECK] {name} recorded in data/checks.json")
     _hud_check(name)
     return name
 
@@ -1254,10 +1530,10 @@ def _record_try_check(base, meta):
         if name not in got:
             got[name] = dict(meta, passed_at=_now())
             _json_write(CHECKS_PATH, data)
-            log(f"[CHECK] {name} registada em data/checks.json")
+            log(f"[CHECK] {name} recorded in data/checks.json")
             _hud_check(name)
             return name
-    log(f"[CHECK] {base}: firstTry e secondTry já registadas — ignorada")
+    log(f"[CHECK] {base}: firstTry and secondTry already recorded — ignored")
     return None
 
 def _record_level_check(node, pos):
@@ -1274,7 +1550,7 @@ def _record_level_check(node, pos):
         chain.append(node)
     level = chain.index(node) + 1
     if not 1 <= level <= 3:
-        log(f"[CHECK] nível fora do esperado (posição {level}) em {world} S{scen} — não registado")
+        log(f"[CHECK] unexpected level (position {level}) in {world} S{scen} — not recorded")
         return
     token = WORLD_TOKEN[world]
     _record_try_check(ap_level_base(token, scen, level),
@@ -1293,7 +1569,7 @@ def _record_costume_check(uid, step):
         if key not in pending:
             pending[key] = {"uid": f"{uid:#010x}", "step": step, "first_seen": _now()}
             _json_write(CHECKS_PATH, data)
-            log(f"[CHECK] level-up de costume sem alias (uid {uid:#010x}) — pending em checks.json")
+            log(f"[CHECK] costume level-up without alias (uid {uid:#010x}) — pending in checks.json")
         return
     return _record_check(ap_costume_name(alias, step),
                          {"uid": f"{uid:#010x}", "alias": alias, "step": step})
@@ -1316,8 +1592,8 @@ def _record_scenary_check(f0, f1):
         if key not in pending:
             pending[key] = {"landing": f"{f1:#010x}", "first_seen": now}
             _json_write(CHECKS_PATH, data)
-        log(f"[CHECK] fim de cenário sem mapeamento (nó {f0:#010x} -> {f1:#010x}) — guardado em "
-            f"checks.json (pending); acrescentar o par em SCENARIO_END_LEVELS")
+        log(f"[CHECK] unmapped scenario end (node {f0:#010x} -> {f1:#010x}) — saved in "
+            f"checks.json (pending); add the pair to SCENARIO_END_LEVELS")
         return
     world, scen = tgt
     _record_try_check(ap_scenario_base(world, scen),
@@ -1380,13 +1656,13 @@ def _write_collectable(cid, world=None, scen=None, when=None):
                 data.pop("pending", None)
             _json_write(COLLECTABLES_PATH, data)
             if wrote:
-                log(f"[CHECK] {key} ({cid:#010x}) obtido — data/collectables.json")
+                log(f"[CHECK] {key} ({cid:#010x}) obtained — data/collectables.json")
                 wn = _hud_name(world_key)
-                _hud(f"Check: {wn} Scenario {scen} Level {ll} - "
+                _hud_local(f"Check: {wn} Scenario {scen} Level {ll} - "
                      f"{HUD_COLLECTABLE.get(wn, 'Collectable')} {jj}", "check")
             if derived:
-                log(f"[CHECK] +{derived} endereços derivados para {world_key} "
-                    f"(base {base:#010x} + 0x1000 por cenário, a partir da amostra S1)")
+                log(f"[CHECK] +{derived} addresses derived for {world_key} "
+                    f"(base {base:#010x} + 0x1000 per scenario, from the S1 sample)")
     else:
         k = f"{cid:#010x}"
         if k not in pend:
@@ -1394,7 +1670,7 @@ def _write_collectable(cid, world=None, scen=None, when=None):
                        "first_seen": now}
             data["pending"] = pend
             _json_write(COLLECTABLES_PATH, data)
-            log(f"[CHECK] frasco {k} sem mapear (falta o mundo) — pending em collectables.json")
+            log(f"[CHECK] jar {k} unmapped (world unknown) — pending in collectables.json")
 
 def _resolve_mapped_pendings():
     """Re-tenta pendentes: (a) base do uid já calibrada → resolve mesmo com cursor estaleiro
@@ -1459,27 +1735,38 @@ def restore_unlocks(dbg):
     if isinstance(wp, int) and wp > 0:
         _WORLD_PRICE["wanted"] = wp
         if not _apply_world_price(dbg, wp):
-            log(f"[PRECO] world_price={wp} na fila — aplicado quando o mapa de tiles carregar")
+            log(f"[PRICE] world_price={wp} queued — applied when the tile map loads")
     worlds, costumes = saved_worlds(), saved_costumes()
     if worlds:
-        log("[SAVE] a re-aplicar desbloqueios guardados (mundos): " + ", ".join(worlds))
+        log("[SAVE] re-applying saved unlocks (worlds): " + ", ".join(worlds))
         for n in worlds:
             cmd_unlock(dbg, n)
     if costumes:
-        log("[SAVE] a re-aplicar desbloqueios guardados (costumes): "
+        log("[SAVE] re-applying saved unlocks (costumes): "
             + ", ".join(f"{c:#010x}" for c in costumes))
         for c in costumes:
             cmd_unlock(dbg, f"{c:#010x}")
+    _resolve_mapped_pendings()   # frascos pendentes de sessões anteriores cuja base já está mapeada
 
 # --- comandos da consola (desbloqueio dirigido pelo utilizador) ---
 # escreve-se na mesma consola onde corre o log; correm noutra thread e só usam
 # read/write de memória (WriteProcessMemory é seguro com o jogo a correr)
-HELP = ("comandos: desbloquear|bloquear <mundo | nome | 0xid> | estados | costumes | preco <id> | "
-        "preco_mundo [n] | dinheiro [n] | ola [pausa] | aviso [check|item|warn] <texto> | ajuda   (ex.: desbloquear alice, preco_mundo 50000)")
-ALIASES = {"unlock": "desbloquear", "lock": "bloquear", "status": "estados", "help": "ajuda", "?": "ajuda"}
+HELP = ("commands: unlock|lock <world | name | 0xid> | status | costumes | price <id> | "
+        "world_price [n] | money [n] | endlevel | star [n] | powerup [list|defId] | "
+        "spawnpickup <defId> [n] | spawnenemy [n|random] | trap | die | progress | hello [pause] | notify [check|item|warn|other|player] <text> | help   "
+        "(e.g.: unlock pirates, unlock jack_sparrow, world_price 50000)")
+# nomes em INGLÊS (principais) -> nome interno do comando; os nomes antigos em português
+# (desbloquear, estados, preco, dinheiro, ola, aviso, ajuda...) continuam a funcionar
+ALIASES = {"unlock": "desbloquear", "lock": "bloquear", "status": "estados", "help": "ajuda",
+           "?": "ajuda", "price": "preco", "world_price": "preco_mundo", "money": "dinheiro",
+           "hello": "ola", "notify": "aviso", "progresso": "progress", "skip": "endlevel"}
+WORLD_ALIASES = {"pirates": "piratas", "wall-e": "walle", "lion_king": "lionking"}  # nome EN -> chave interna
+
+_WORLDS_EN = [{"piratas": "pirates"}.get(w, w) for w in WORLDS]   # nomes mostrados nas mensagens
 
 def _parse_target(name):
     """nome do comando -> (categoria, ids, rótulo); categoria: 'world' | 'costume' | 'id'."""
+    name = WORLD_ALIASES.get(name, name)
     if name in WORLDS:
         return "world", WORLDS[name], name
     if name in COSTUMES:
@@ -1494,8 +1781,8 @@ def _parse_target(name):
 def cmd_unlock(dbg, name):
     tgt = _parse_target(name)
     if tgt is None:
-        log(f"[CMD] alvo desconhecido ({name or 'falta o nome'}) — mundos: "
-            + ", ".join(sorted(WORLDS)) + " | costumes: 0x616xxxxx (ex.: desbloquear 0x6160001d)")
+        log(f"[CMD] unknown target ({name or 'missing name'}) — worlds: "
+            + ", ".join(sorted(_WORLDS_EN)) + " | costumes: name or 0x616xxxxx (e.g.: unlock 0x6160001d)")
         return
     cat, ids, label = tgt
     if cat == "costume":
@@ -1509,9 +1796,9 @@ def cmd_unlock(dbg, name):
             if ("set", cid, 1) not in _REMOTE["queue"]:
                 _REMOTE["queue"].append(("set", cid, 1))
         save_unlocks()
-        log(f"[CMD] {label}: compra libertada — costume fica BLOQUEADO com preço (paga na loja)"
-            + (f"; {len(missing)} id(s) criados em estado 1 na próxima consulta da UI"
-               if missing else "") + "; guardado em unlocked.costumes")
+        log(f"[CMD] {label}: purchase released — costume stays LOCKED with a price (pay in the shop)"
+            + (f"; {len(missing)} id(s) created in state 1 on the next UI query"
+               if missing else "") + "; saved in unlocked.costumes")
         return
     UNLOCK_IDS.update(ids)                     # ativa também o bypass em GetContentLockedState
     _reported_seletivo.difference_update(ids)  # deixa voltar a logar o bypass
@@ -1520,19 +1807,19 @@ def cmd_unlock(dbg, name):
         if ("set", cid, 0) not in _REMOTE["queue"]:
             _REMOTE["queue"].append(("set", cid, 0))
     save_unlocks()                             # persiste em data/save.json (intenção do comando)
-    note = {"world": " (mundo + níveis)", "costume": " (costume)"}.get(
-        cat, " (id avulso — só nesta sessão, não persiste)")
+    note = {"world": " (world + levels)", "costume": " (costume)"}.get(
+        cat, " (loose id — this session only, not persisted)")
     if missing:
-        log(f"[CMD] {label}: {len(missing)} id(s) não estão em todos os managers — "
-            f"(re)criados com SetContentLockedState(0) na próxima consulta da UI{note}")
+        log(f"[CMD] {label}: {len(missing)} id(s) are not in every manager — "
+            f"(re)created with SetContentLockedState(0) on the next UI query{note}")
     else:
-        log(f"[CMD] {label} desbloqueado{note}")
+        log(f"[CMD] {label} unlocked{note}")
 
 def cmd_lock(dbg, name):
     tgt = _parse_target(name)
     if tgt is None:
-        log(f"[CMD] alvo desconhecido ({name or 'falta o nome'}) — mundos: "
-            + ", ".join(sorted(WORLDS)) + " | costumes: 0x616xxxxx (ex.: bloquear 0x6160001d)")
+        log(f"[CMD] unknown target ({name or 'missing name'}) — worlds: "
+            + ", ".join(sorted(_WORLDS_EN)) + " | costumes: name or 0x616xxxxx (e.g.: lock 0x6160001d)")
         return
     cat, ids, label = tgt
     if cat == "costume":                       # bloquear a compra (volta ao estado por omissão)
@@ -1543,8 +1830,8 @@ def cmd_lock(dbg, name):
             if ("set", cid, 1) not in _REMOTE["queue"]:
                 _REMOTE["queue"].append(("set", cid, 1))
         save_unlocks()
-        log(f"[CMD] {label}: compra voltou a estar bloqueada"
-            + (f" ({len(missing)} id(s) por criar)" if missing else ""))
+        log(f"[CMD] {label}: purchase locked again"
+            + (f" ({len(missing)} id(s) still to create)" if missing else ""))
         return
     UNLOCK_IDS.difference_update(ids)
     missing = set_content_state(dbg, ids, 1)
@@ -1553,10 +1840,10 @@ def cmd_lock(dbg, name):
             _REMOTE["queue"].append(("set", cid, 1))
     save_unlocks()
     if missing:
-        log(f"[CMD] {label}: {len(missing)} id(s) não estão em todos os managers — "
-            f"(re)criados com SetContentLockedState(1) na próxima consulta da UI")
+        log(f"[CMD] {label}: {len(missing)} id(s) are not in every manager — "
+            f"(re)created with SetContentLockedState(1) on the next UI query")
     else:
-        log(f"[CMD] {label} voltou a bloquear")
+        log(f"[CMD] {label} locked again")
 
 def _maybe_name(dbg, ptr):
     """Se ptr parecer um ponteiro para string da imagem, devolve-a (pista de nomes internos)."""
@@ -1571,7 +1858,7 @@ def cmd_costumes(dbg):
     """Dump da loja por LINHA: cada registo da tabela uid = 2 cartões (prim, aux) — COSTUMES.md §3."""
     b = dbg.build
     if not b.get("uid_map_count"):
-        log("[COSTUMES] endereços de costumes indisponíveis nesta build")
+        log("[COSTUMES] costume addresses unavailable in this build")
         return
     # (a) tabela uid: registos de 20 B — a CHAVE (+0) NÃO é 0x616; os ids de costume estão em
     #     +0xC (prim, 1.º cartão) e +0x10 (aux, 2.º cartão) = uma linha do grid de 2 colunas
@@ -1599,19 +1886,19 @@ def cmd_costumes(dbg):
                 if _is_costume(k) and v:
                     prices[k] = dbg.u32(v + COSTUME_PRICE_OFF)
     if not rows and not prices:
-        log("[COSTUMES] nenhum costume visível — a loja ainda não carregou (tenta com o ecrã aberto)")
+        log("[COSTUMES] no costume visible — the shop has not loaded yet (try with the screen open)")
         return
 
     def st(cid):
         # estado + ENDEREÇO do byte de estado (item+0x10) em cada manager — é ali que os comandos
-        # escrevem; endereços valem só para a sessão (mudam no arranque); "sem item" = ainda não
+        # escrevem; endereços valem só para a sessão (mudam no arranque); "no item" = ainda não
         # existe (o `desbloquear <id>` cria-o e passa a haver endereço)
         parts = []
         for item in _content_items(dbg, cid):
             s = dbg.read(item + 0x10, 1)
             txt = _STATE_TXT.get(s[0], str(s[0])) if s else "?"
             parts.append(f"{txt}@{item + 0x10:#x}")
-        return " ".join(parts) if parts else "sem item"
+        return " ".join(parts) if parts else "no item"
 
     rows.sort()
     seen = set()
@@ -1623,25 +1910,25 @@ def cmd_costumes(dbg):
             if s:
                 extra += f' campo{tag}="{s}"'
                 break
-        log(f"[COSTUMES] linha {i}: {prim:#010x}{_label(prim)} preço={prices.get(prim, '?')} "
-            f"{st(prim)} | {aux:#010x}{_label(aux)} preço={prices.get(aux, '?')} {st(aux)}{extra}")
+        log(f"[COSTUMES] row {i}: {prim:#010x}{_label(prim)} price={prices.get(prim, '?')} "
+            f"{st(prim)} | {aux:#010x}{_label(aux)} price={prices.get(aux, '?')} {st(aux)}{extra}")
     for cid in sorted(set(prices) - seen):
-        log(f"[COSTUMES] {cid:#010x} preço={prices.get(cid)} {st(cid)} (fora das linhas da loja)")
-    log(f"[COSTUMES] total {len(set(prices) | seen)} — linhas: {len(rows)}/{cnt or 0} "
-        f"(0 = a tabela uid ainda não carregou), mapa de preços: {len(prices)}/{pcnt}")
+        log(f"[COSTUMES] {cid:#010x} price={prices.get(cid)} {st(cid)} (outside the shop rows)")
+    log(f"[COSTUMES] total {len(set(prices) | seen)} — rows: {len(rows)}/{cnt or 0} "
+        f"(0 = the uid table has not loaded yet), price map: {len(prices)}/{pcnt}")
 
 def cmd_preco(dbg, name):
     tgt = _parse_target(name)
     if tgt is None:
-        log(f"[PRECO] alvo desconhecido ({name or 'falta o id'}) — ex.: preco 0x6160001d")
+        log(f"[PRICE] unknown target ({name or 'missing id'}) — e.g.: price 0x6160001d")
         return
     ids = tgt[1]
     # mundos: o preço mora no tile (0x624xxxxx), não no id do mundo
     cid = ids[0] if tgt[0] != "world" else next((i for i in ids if i & 0x3FF00000 == 0x22400000),
                                                 ids[0])
     p = price_of(dbg, cid)
-    extra = " (sem preço na tabela — não comprável por moedas)" if p == -999 else ""
-    log(f"[PRECO] {cid:#010x} = {p}{extra}")
+    extra = " (no price in the table — not buyable with coins)" if p == -999 else ""
+    log(f"[PRICE] {cid:#010x} = {p}{extra}")
 
 def cmd_preco_mundo(dbg, arg=None):
     """Mostra/altera o preço de TODOS os mundos (tiles 0x624…, `entry+64` do mapa `D56E04` —
@@ -1661,54 +1948,559 @@ def cmd_preco_mundo(dbg, arg=None):
                     tiles.append((key, dbg.u32(val + 64) if val else None))
     if arg is None:
         if not tiles:
-            log("[PRECO] mapa de tiles ainda não carregou")
+            log("[PRICE] tile map has not loaded yet")
             return
-        log("[PRECO] tiles: " + " ".join(f"{k & 0xFFFFF:#05x}={_hx(v)}" for k, v in tiles)
+        log("[PRICE] tiles: " + " ".join(f"{k & 0xFFFFF:#05x}={_hx(v)}" for k, v in tiles)
             + (f" | world_price={_WORLD_PRICE['wanted']}" if _WORLD_PRICE["wanted"] else ""))
         return
     try:
         n = int(arg, 0)
     except ValueError:
-        log(f"[PRECO] valor inválido ({arg}) — ex.: preco_mundo 50000 | preco_mundo (ver)")
+        log(f"[PRICE] invalid value ({arg}) — e.g.: world_price 50000 | world_price (show)")
         return
-    if not (0 < n <= 999999):
-        log("[PRECO] valor fora do intervalo (1..999999)")
+    if not (0 < n <= WORLD_PRICE_MAX):
+        log(f"[PRICE] value out of range (1..{WORLD_PRICE_MAX})")
         return
     _WORLD_PRICE["wanted"] = n
     data = _save_read()
     data["world_price"] = n
     _save_write(data)
     if _apply_world_price(dbg, n):
-        log(f"[PRECO] preços dos mundos = {n} — guardado (world_price) e re-posto a cada arranque"
-            f" | valida com: preco 0x62400006")
+        log(f"[PRICE] world prices = {n} — saved (world_price) and re-applied on every start"
+            f" | check with: price 0x62400006")
     else:
-        log(f"[PRECO] {n} guardado (world_price) — aplicado quando o mapa de tiles carregar")
+        log(f"[PRICE] {n} saved (world_price) — applied when the tile map loads")
 
 def cmd_ola(dbg, text="Hello!", pause=False):
     """TESTE: abre o diálogo de sistema NATIVO do jogo (UIControllerSystem, 1 botão OK) com
     texto livre; `ola pausa` também envia RequestPauseGame e retoma quando o diálogo fecha."""
     if not dbg.build.get("dlg_event_ctor"):
-        log("[DIALOGO] endereços do diálogo indisponíveis nesta build")
+        log("[DIALOG] dialog addresses unavailable in this build")
         return
     if pause:
         _DLG["pause_pending"] = True
     _REMOTE["queue"].append(("dialog", text, pause))
-    log("[DIALOGO] diálogo enfileirado — aparece na próxima consulta da UI (menu ou jogo)")
+    log("[DIALOG] dialog queued — shows on the next UI query (menu or game)")
+
+# --- páginas de progresso no diálogo nativo (menu principal) ---
+# Ao carregar o perfil (1.ª leitura do cadeado = menu/lista de mundos) mostra 2+ páginas em inglês:
+# checks em falta por mundo e checks de costume em falta. Uma página de cada vez: a seguinte só é
+# enfileirada quando o jogador fecha a anterior (EV_DIALOGUE_DISMISSED). Fonte: locations.json do
+# APWorld + checks.json/collectables.json locais + data/ap_checked.json (escrito pela ponte, inclui
+# o que o servidor já marcou). Comando da consola: `progress`.
+AP_LOCATIONS_PATH = os.path.join(ROOT, "apworld", "disneyuniverse", "data", "locations.json")
+AP_CHECKED_PATH = os.path.join(ROOT, "data", "ap_checked.json")
+PROGRESS_PAGE_CHARS = 420           # texto por página de costumes (a caixa é pequena)
+_PROGRESS = {"pages": [], "shown": False}
+
+def _done_location_names():
+    """Nomes das locations já feitas (local + servidor)."""
+    done = set(_json_read(CHECKS_PATH, "CHECKS").get("checks", {}))
+    for key, meta in _json_read(COLLECTABLES_PATH, "CHECKS").items():
+        parts = key.split(".")
+        if not isinstance(meta, dict) or not meta.get("obtido_em") or len(parts) != 4:
+            continue
+        wk = parts[0]
+        pt = next((k for k, v in CHECK_WORLD_KEY.items() if v == wk), wk)
+        tok = WORLD_TOKEN.get(pt)
+        if tok:
+            done.add(f"Check_{tok}_{parts[1].capitalize()}_{parts[2].capitalize()}_"
+                     f"{parts[3].capitalize()}")
+    srv = _json_read(AP_CHECKED_PATH, "PROGRESS").get("checked_names", [])
+    done.update(n for n in srv if isinstance(n, str))
+    return done
+
+def _progress_pages():
+    locs = _json_read(AP_LOCATIONS_PATH, "PROGRESS").get("locations", [])
+    if not locs:
+        return []
+    done = _done_location_names()
+    tok_name = {v: _hud_name(k) for k, v in WORLD_TOKEN.items()}
+    lines, left_total = [], 0
+    for tok in WORLD_TOKEN.values():
+        mine = [e for e in locs if e.get("world") == tok]
+        left = [e for e in mine if e["name"] not in done]
+        left_total += len(left)
+        jars = sum(1 for e in left if e["kind"] == "jar")
+        lv = sum(1 for e in left if e["kind"] in ("level", "scenario"))
+        lines.append(f"{tok_name.get(tok, tok)}: {len(left)}/{len(mine)} left"
+                     + (f" ({lv} levels, {jars} collectables)" if left else " - done!"))
+    page1 = "Archipelago - World checks left: " + str(left_total) + "\n\n" + "\n".join(lines)
+    cost = {}
+    for e in locs:
+        if e.get("kind") == "costume":
+            c = cost.setdefault(e["alias"], [0, 0])
+            c[0] += 1
+            c[1] += e["name"] not in done
+    left_c = sum(v[1] for v in cost.values())
+    total_c = sum(v[0] for v in cost.values())
+    pend = sorted((a for a, v in cost.items() if v[1]), key=lambda a: (-cost[a][1], a))
+    items = [f"{a.replace('_', ' ').title()}: {cost[a][1]}" for a in pend]
+    head = (f"Archipelago - Costume checks left: {left_c}/{total_c} "
+            f"({len(pend)} costumes)")
+    chunks, cur = [], ""
+    for it in items:
+        if cur and len(cur) + len(it) + 2 > PROGRESS_PAGE_CHARS:
+            chunks.append(cur)
+            cur = ""
+        cur = f"{cur}, {it}" if cur else it
+    if cur:
+        chunks.append(cur)
+    pages = [page1]
+    if not chunks:
+        pages.append(head + "\n\nAll costume checks done!")
+    for i, ch in enumerate(chunks):
+        n = f" [{i + 1}/{len(chunks)}]" if len(chunks) > 1 else ""
+        pages.append(head + n + "\n(level-ups left per costume)\n\n" + ch)
+    return pages
+
+def _progress_next():
+    """Enfileira a próxima página (se houver)."""
+    if _PROGRESS["pages"]:
+        _REMOTE["queue"].append(("dialog", _PROGRESS["pages"].pop(0), False))
+
+def cmd_progress(dbg, auto=False):
+    if not dbg.build.get("dlg_event_ctor"):
+        log("[PROGRESS] dialog addresses unavailable in this build")
+        return
+    if auto and _PROGRESS["shown"]:
+        return
+    _PROGRESS["shown"] = True
+    try:
+        pages = _progress_pages()
+    except Exception as e:          # nunca deixar isto afectar o arranque
+        log(f"[PROGRESS] error while computing ({e!r})")
+        return
+    if not pages:
+        log("[PROGRESS] APWorld locations.json not found — no pages")
+        return
+    _PROGRESS["pages"] = pages
+    log(f"[PROGRESS] {len(pages)} progress page(s) queued")
+    _progress_next()
+
+# --- TRAPS / itens em jogo (TESTES: star, powerup, spawnpickup, spawnenemy) — IDA 2026-12-07 ---
+# Tudo corre na cave a partir do post de eventos (como o endlevel) e SÓ em jogo: fora de um nível
+# (hub/menu ou sem personagem) o pedido é IGNORADO — tanto ao enfileirar como ao executar.
+#   pickups: spawn_pickup(defId, n, &pos, &vel, 0.0, 0, 0, 1.5) na posição do jogador (+1 em y);
+#            defs lidos do registo pickup_reg (item = [def+0x30]); estrela = 0x48100058 (item
+#            0x60400020 = nível da arma -> WeaponUpgraded), powerups = classes DefPickupPowerUp*.
+#   inimigos: captura-e-repete. O bp (só observa) em enemy_spawn regista, por nível, cada definição
+#            de inimigo distinta ([origem+8]) e o template ([origem+0xC]); `spawnenemy <n>` cria uma
+#            origem SpawnableObject igual e chama enemy_spawn no EnemySpawnPosition mais perto do jogador.
+HUB_LEVELS = {0x61700006, 0x61700007, 0x6170002A}   # "End Level" do jogo recusa estes (sub_4FC9C0)
+CAVE_POS, CAVE_VEL, CAVE_RES = 0x140, 0x150, 0x160  # vec4 posição / vec4 velocidade / resultado
+_TRAPS = {"level": None, "types": [], "seen": set()}   # tipos de inimigo vistos neste nível
+
+def _f32(dbg, addr):
+    b = dbg.read(addr, 4)
+    return struct.unpack("<f", b)[0] if b else None
+
+def _player_char(dbg):
+    b = dbg.build
+    arr = dbg.u32(b["players_arr"]) if b.get("players_arr") else None
+    pl = dbg.u32(arr) if arr else None
+    return dbg.u32(pl + 0x30) if pl else None
+
+def _in_level(dbg):
+    """(True, None) em jogo; (False, motivo) no hub/menu/carregamento."""
+    b = dbg.build
+    if not b.get("level_cur"):
+        return False, "addresses unavailable in this build"
+    lvl = dbg.u32(b["level_cur"])
+    if lvl is None or lvl in HUB_LEVELS or (lvl >> 20) != 0x617:
+        return False, f"not in a level (current level {_hx(lvl)})"
+    if not _player_char(dbg):
+        return False, "no player character"
+    return True, None
+
+def _pos(dbg, ent):
+    o = dbg.build["ent_pos"]
+    return tuple(_f32(dbg, ent + o + 4 * i) for i in range(3))
+
+def _rtti(dbg, obj):
+    vt = dbg.u32(obj) if obj else None
+    col = dbg.u32(vt - 4) if vt and 0x400000 <= vt < 0x1000000 else None
+    td = dbg.u32(col + 12) if col else None
+    raw = dbg.read(td + 8, 64) if td else None
+    return raw.split(b"\0")[0].decode("latin1") if raw else "?"
+
+def _registry(dbg, reg):
+    """registo do motor (sub_68A4C0): {id: obj} — array ordenado de 12 B {id, obj, next} + cadeias."""
+    base, n = dbg.u32(reg + 0x20), dbg.u32(reg + 0x24)
+    out = {}
+    if not base or not n or n > 100000:
+        return out
+    raw = dbg.read(base, n * 12) or b""
+    for i in range(len(raw) // 12):
+        rid, obj, nxt = struct.unpack_from("<III", raw, i * 12)
+        out[rid] = obj
+        hops = 0
+        while nxt and hops < 4096:
+            e = dbg.read(nxt, 12)
+            if not e:
+                break
+            rid, obj, nxt = struct.unpack("<III", e)
+            out[rid] = obj
+            hops += 1
+    return out
+
+def _powerup_defs(dbg):
+    vts = set(dbg.build.get("pickup_powerup_vts", ()))
+    return sorted(i for i, o in _registry(dbg, dbg.build["pickup_reg"]).items()
+                  if (i >> 20) == 0x481 and o and dbg.u32(o) in vts)
+
+def _enemy_spawner(dbg):
+    cnt_a, base_a, key = dbg.build["enemy_mgr_table"]
+    n, base = dbg.u32(cnt_a), dbg.u32(base_a)
+    raw = dbg.read(base, n * 8) if n and base and n < 4096 else None
+    for i in range(len(raw or b"") // 8):
+        k_, obj = struct.unpack_from("<II", raw, i * 8)
+        if k_ == key:
+            return obj
+    return None
+
+def _nearest_spawn_point(dbg, mgr, pick=1):
+    """EnemySpawnPosition perto do jogador -> (índice, ponteiro, distância): o mais perto, ou um
+    ao acaso entre os `pick` mais perto (traps com muitos inimigos não nascem todos no mesmo sítio)."""
+    n, arr = dbg.u32(mgr + 0xC), dbg.u32(mgr + 0x10)
+    me = _pos(dbg, _player_char(dbg))
+    if not n or not arr or n > 4096 or None in me:
+        return None
+    pts = []
+    for i in range(n):
+        p = dbg.u32(arr + 4 * i)
+        q = _pos(dbg, p) if p else (None,)
+        if None in q:
+            continue
+        pts.append((i, p, sum((a - c) ** 2 for a, c in zip(me, q)) ** 0.5))
+    if not pts:
+        return None
+    pts.sort(key=lambda t: t[2])
+    import random
+    return random.choice(pts[:max(1, pick)])
+
+def on_enemy_spawn(dbg, ctx):
+    """bp (só observa) em EnemySpawner::Spawn: guarda cada tipo de inimigo distinto deste nível."""
+    origin = dbg.u32(ctx.Esp + 4)
+    d = dbg.u32(origin + 8) if origin else None
+    node = dbg.u32(origin + 0xC) if origin else None
+    if not d or not node:
+        return
+    lvl = dbg.u32(dbg.build["level_cur"])
+    if lvl != _TRAPS["level"]:                    # nível novo: os ponteiros antigos já não valem
+        _TRAPS.update(level=lvl, types=[], seen=set())
+    if d in _TRAPS["seen"]:
+        return
+    _TRAPS["seen"].add(d)
+    _TRAPS["types"].append({"def": d, "node": node,
+                            "cls": f"type {dbg.u32(d + 0xC) or 0:#010x}"})   # id no catálogo 0xD4D210
+    n = len(_TRAPS["types"])
+    log(f"[TRAP] enemy type #{n} seen in this level: def {d:#x} ({_TRAPS['types'][-1]['cls']}) "
+        f"— `spawnenemy {n}` to repeat it")
+    pend = _TRAPS.get("pending")
+    if pend:                                       # trap à espera do 1.º inimigo deste nível
+        _TRAPS["pending"] = None
+        if pend[1] == lvl and time.monotonic() < pend[2]:
+            _fire_monster_trap(dbg, pend[0])
+        else:
+            log("[TRAP] pending Trap_Monsters expired (level changed or timed out) — ignored")
+
+def _cave_pickup(cave, defid, count, b):
+    base = cave + CAVE_LONG
+    c = bytearray(b"\x9C\x60")                                        # pushfd / pushad
+    jz = []
+    def call(t):
+        c.extend(b"\xE8" + struct.pack("<i", t - (base + len(c) + 5)))
+    def jz_end():
+        c.extend(b"\x0F\x84\0\0\0\0"); jz.append(len(c))
+    arr = b["players_arr"]
+    c += b"\xA1" + struct.pack("<I", arr)                             # mov eax, [players_arr]
+    c += b"\x85\xC0"; jz_end()                                        # test / jz
+    c += b"\x8B\x00\x85\xC0"; jz_end()                                # mov eax,[eax] (jogador 0)
+    c += b"\x8B\x40\x30\x85\xC0"; jz_end()                            # mov eax,[eax+30h] (personagem)
+    o = b["ent_pos"]
+    for i in range(3):                                                # pos = [eax+E4..EC]
+        c += b"\x8B\x90" + struct.pack("<I", o + 4 * i)               # mov edx,[eax+o]
+        c += b"\x89\x15" + struct.pack("<I", cave + CAVE_POS + 4 * i) # mov [pos+i],edx
+    c += b"\xD9\x05" + struct.pack("<I", cave + CAVE_POS + 4)         # fld  [pos.y]
+    c += b"\xD8\x05" + struct.pack("<I", cave + CAVE_POS + 12)        # fadd [1.0] (pos.w)
+    c += b"\xD9\x1D" + struct.pack("<I", cave + CAVE_POS + 4)         # fstp [pos.y]  (+1 acima)
+    c += b"\x68" + struct.pack("<f", 1.5)                             # a8: 1.5 (como os do jogo)
+    c += b"\x6A\x00\x6A\x00\x6A\x00"                                  # a7=0, a6=0, a5=0.0
+    c += b"\x68" + struct.pack("<I", cave + CAVE_VEL)                 # &vel (zeros)
+    c += b"\x68" + struct.pack("<I", cave + CAVE_POS)                 # &pos
+    c += b"\x68" + struct.pack("<I", count)
+    c += b"\x68" + struct.pack("<I", defid)
+    call(b["spawn_pickup"])                                           # stdcall (retn 20h)
+    c += b"\xC7\x05" + struct.pack("<I", cave + CAVE_RES) + b"\x01\0\0\0"   # resultado = 1
+    for at in jz:                                                     # fim:
+        c[at - 4:at] = struct.pack("<i", len(c) - at)
+    c += b"\x61\x9D"                                                  # popad / popfd
+    blob = bytearray(_cave_long(cave, c))
+    blob[CAVE_POS:CAVE_POS + 0x24] = struct.pack("<4f4fI", 0, 0, 0, 1.0, 0, 0, 0, 0, 0)
+    return bytes(blob)
+
+def _cave_enemy(cave, mgr, d, node, pos_ptr, idx, b):
+    base = cave + CAVE_LONG
+    c = bytearray(b"\x9C\x60")
+    def call(t):
+        c.extend(b"\xE8" + struct.pack("<i", t - (base + len(c) + 5)))
+    c += b"\x6A\x00\x6A\x10"                                          # push 0 / push 16
+    call(b["mem_alloc"])
+    c += b"\x83\xC4\x08\x85\xC0"                                      # add esp,8 / test eax,eax
+    c += b"\x0F\x84\0\0\0\0"; jz_at = len(c)
+    c += b"\x89\xC6"                                                  # mov esi, eax  (origem)
+    c += b"\xC7\x06" + struct.pack("<I", b["spawnable_vt"])           # vtable SpawnableObject
+    c += b"\xC7\x46\x04" + struct.pack("<I", 1)                       # ref = 1
+    c += b"\xC7\x46\x08" + struct.pack("<I", d)                       # +8 def do inimigo
+    c += b"\xC7\x46\x0C" + struct.pack("<I", node)                    # +C template capturado
+    c += b"\xB8" + struct.pack("<I", d) + b"\xF0\xFF\x40\x04"         # lock inc [def+4] (o dtor liberta)
+    c += b"\x68" + struct.pack("<I", idx)                             # a5 índice
+    c += b"\x6A\x00"                                                  # a4 = NULL (o jogo escolhe)
+    c += b"\x68" + struct.pack("<I", pos_ptr)                         # a3 EnemySpawnPosition
+    c += b"\x56"                                                      # a2 origem
+    c += b"\xB9" + struct.pack("<I", mgr)                             # this = EnemySpawner
+    call(b["enemy_spawn"])                                            # thiscall retn 10h
+    c += b"\xA3" + struct.pack("<I", cave + CAVE_RES)                 # resultado = entidade (ou 0)
+    c += b"\x6A\x01\x89\xF1\x8B\x06\xFF\x10"                          # origem->dtor(1) (como o jogo)
+    c[jz_at - 4:jz_at] = struct.pack("<i", len(c) - jz_at)
+    c += b"\x61\x9D"
+    blob = bytearray(_cave_long(cave, c))
+    blob[CAVE_RES:CAVE_RES + 4] = b"\0\0\0\0"
+    return bytes(blob)
+
+def _trap_build(dbg, item):
+    """constrói a cave do item da fila, ou devolve None (descartado) se já não estás em jogo."""
+    ok, why = _in_level(dbg)
+    if not ok:
+        log(f"[TRAP] {item[0]} ignored at execution — {why}")
+        return None
+    b = dbg.build
+    if item[0] == "pickup":
+        return lambda cave: _cave_pickup(cave, item[1], item[2], b)
+    mgr = _enemy_spawner(dbg)
+    t = item[1]
+    if not mgr or _TRAPS["level"] != dbg.u32(b["level_cur"]):
+        log("[TRAP] spawnenemy ignored — the level changed since the capture")
+        return None
+    sp = _nearest_spawn_point(dbg, mgr, pick=item[2] if len(item) > 2 else 1)
+    if not sp:
+        log("[TRAP] spawnenemy ignored — no enemy spawn points in this level")
+        return None
+    log(f"[TRAP] enemy {t['cls']} at spawn point #{sp[0]} ({sp[2]:.1f} u from the player)")
+    return lambda cave: _cave_enemy(cave, mgr, t["def"], t["node"], sp[1], sp[0], b)
+
+def _trap_queue(dbg, item, what):
+    ok, why = _in_level(dbg)
+    if not ok:
+        log(f"[TRAP] {what} ignored — {why}")
+        return False
+    _REMOTE["queue"].append(item)
+    log(f"[TRAP] {what} queued — runs on the next game event")
+    return True
+
+def cmd_spawnpickup(dbg, defid, count=1, what=None):
+    if not dbg.build.get("spawn_pickup"):
+        log("[TRAP] pickup spawning unavailable in this build")
+        return
+    count = max(1, min(int(count), 20))
+    return _trap_queue(dbg, ("pickup", defid, count), what or f"pickup {defid:#010x} x{count}")
+
+def cmd_star(dbg, count=1):
+    """estrela de level up (item 0x60400020) aos pés do jogador."""
+    if dbg.build.get("pickup_star"):
+        cmd_spawnpickup(dbg, dbg.build["pickup_star"], count, f"star x{count}")
+
+def cmd_powerup(dbg, arg=None):
+    """powerup: sem argumento = um ALEATÓRIO dos powerups do jogo; `list` mostra-os; ou um defId."""
+    if not dbg.build.get("pickup_reg"):
+        log("[TRAP] pickup registry unavailable in this build")
+        return
+    defs = _powerup_defs(dbg)
+    if not defs:
+        log("[TRAP] pickup registry still empty — enter a level first")
+        return
+    if arg == "list":
+        reg = _registry(dbg, dbg.build["pickup_reg"])
+        log(f"[TRAP] {len(defs)} powerups: " + ", ".join(
+            f"{i:#010x}(item {_hx(dbg.u32(reg[i] + 0x30))})" for i in defs))
+        return
+    if arg:
+        try:
+            defid = int(arg, 0)
+        except ValueError:
+            log(f"[TRAP] invalid defId ({arg}) — e.g.: powerup, powerup list, powerup 0x48100023")
+            return
+    else:
+        import random
+        defid = random.choice(defs)
+    cmd_spawnpickup(dbg, defid, 1, f"powerup {defid:#010x}")
+
+# Trap_Monsters (Archipelago): MUITOS inimigos de tipos aleatórios DESTE nível, espalhados pelos
+# pontos de spawn mais perto do jogador. Fora de um nível = ignorado. Num nível onde ainda não
+# nasceu nenhum inimigo (tipos por aprender) fica pendente até ao 1.º inimigo (máx. 60 s, mesmo nível).
+TRAP_MONSTERS = 8                  # inimigos por trap
+TRAP_PENDING_S = 60
+
+def _fire_monster_trap(dbg, n):
+    import random
+    types = _TRAPS["types"]
+    for _ in range(n):
+        _REMOTE["queue"].append(("enemy", random.choice(types), 4))
+    log(f"[TRAP] Trap_Monsters: {n} enemies queued ({len(types)} type(s) from this level)")
+    _hud("Monster trap!", "warn")
+
+def cmd_trap_monsters(dbg, n=TRAP_MONSTERS):
+    if not dbg.build.get("enemy_spawn"):
+        log("[TRAP] Trap_Monsters ignored — enemy spawning unavailable in this build")
+        return
+    ok, why = _in_level(dbg)
+    if not ok:
+        log(f"[TRAP] Trap_Monsters ignored — {why}")
+        return
+    lvl = dbg.u32(dbg.build["level_cur"])
+    if _TRAPS["level"] != lvl or not _TRAPS["types"]:
+        _TRAPS["pending"] = (n, lvl, time.monotonic() + TRAP_PENDING_S)
+        log(f"[TRAP] Trap_Monsters: no enemy has spawned in this level yet — "
+            f"fires with the first one (up to {TRAP_PENDING_S} s)")
+        return
+    _fire_monster_trap(dbg, n)
+
+_trap_poll_at = [0.0]
+
+def _poll_inbox_traps(dbg):
+    """Em JOGO o inbox normal só é lido pela UI: aqui (1 Hz, do post de eventos) aplicam-se SÓ as
+    entradas `trap`; o resto (moedas/mundos/costumes) fica no inbox para o caminho de sempre."""
+    now = time.monotonic()
+    if now - _trap_poll_at[0] < 1.0:
+        return
+    _trap_poll_at[0] = now
+    data = _json_read(INBOX_PATH, "INBOX") if os.path.exists(INBOX_PATH) else {}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not entries or not any(isinstance(e, dict) and e.get("cmd") in _GAMEPLAY_CMDS for e in entries):
+        return
+    done = _json_read(INBOX_DONE_PATH, "INBOX")
+    done.setdefault("version", 1)
+    applied = done.setdefault("applied", [])
+    seen = {a.get("uuid") for a in applied}
+    rest = []
+    for e in entries:
+        if not isinstance(e, dict) or e.get("cmd") not in _GAMEPLAY_CMDS:
+            rest.append(e)
+            continue
+        if e.get("uuid") in seen:
+            continue
+        err = _apply_inbox_entry(dbg, e)
+        rec = dict(e, applied_at=_now())
+        if err:
+            rec["error"] = err
+            log(f"[AP] inbox rejected ({e.get('uuid', '?')}): {err}")
+        applied.append(rec)
+    _json_write(INBOX_DONE_PATH, done)
+    _json_write(INBOX_PATH, {"version": 1, "entries": rest})
+
+# --- DeathLink (Archipelago) ---
+# Recebido: a ponte escreve {"cmd": "death", "source", "cause", "ts"} no inbox -> "Instant Death" do
+# próprio jogo (o jogador renasce normalmente). Só em jogo; fora de um nível, ou se o aviso for velho
+# (> DEATHLINK_MAX_AGE_S), é ignorado. Enviado: cada morte do jogador vai para
+# data/deathlink_out.jsonl (a ponte lê, envia o Bounce se o slot tiver DeathLink e apaga) — excepto
+# a morte que o próprio DeathLink causou (janela DEATHLINK_ECHO_S), para não haver ping-pong.
+_GAMEPLAY_CMDS = ("trap", "death", "pickup")   # entradas do inbox aplicadas a meio do nível
+DEATHLINK_OUT_PATH = os.path.join(ROOT, "data", "deathlink_out.jsonl")
+DEATHLINK_ECHO_S = 10.0
+DEATHLINK_MAX_AGE_S = 30.0
+DEATHLINK_SEND_GAP_S = 3.0
+_DL = {"suppress_until": 0.0, "last_sent": 0.0}
+
+def _deathlink_report():
+    now = time.monotonic()
+    if now < _DL["suppress_until"]:
+        log("[DEATHLINK] this death came from DeathLink — not sent back")
+        return
+    if now - _DL["last_sent"] < DEATHLINK_SEND_GAP_S:
+        return                                   # a mesma morte detectada pelos dois caminhos
+    _DL["last_sent"] = now
+    try:
+        with open(DEATHLINK_OUT_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": round(time.time(), 2)}) + "\n")
+    except OSError as e:
+        log(f"[DEATHLINK] error writing {os.path.basename(DEATHLINK_OUT_PATH)}: {e!r}")
+
+def cmd_deathlink_kill(dbg, source, cause="", ts=None):
+    if ts is not None:
+        try:
+            if time.time() - float(ts) > DEATHLINK_MAX_AGE_S:
+                log(f"[DEATHLINK] death from {source} ignored — too old")
+                return
+        except (TypeError, ValueError):
+            pass
+    ok, why = _in_level(dbg)
+    if not ok:
+        log(f"[DEATHLINK] death from {source} ignored — {why}")
+        return
+    if not dbg.build.get("instant_death"):
+        log("[DEATHLINK] death ignored — Instant Death unavailable in this build")
+        return
+    _REMOTE["queue"].append(("kill", source))
+    log(f"[DEATHLINK] {source} died — you die too" + (f" ({cause})" if cause else ""))
+    _hud(f"DeathLink: {source} died", "warn")
+
+def cmd_spawnenemy(dbg, arg=None):
+    """sem argumento lista os tipos vistos neste nível; `spawnenemy <n>` repete o tipo n."""
+    if not dbg.build.get("enemy_spawn"):
+        log("[TRAP] enemy spawning unavailable in this build")
+        return
+    lvl = dbg.u32(dbg.build["level_cur"])
+    types = _TRAPS["types"] if _TRAPS["level"] == lvl else []
+    if not arg:
+        if not types:
+            log("[TRAP] no enemy seen spawning in this level yet — wait for them to appear")
+        else:
+            log("[TRAP] enemy types in this level: " + ", ".join(
+                f"#{i + 1} {t['cls']} (def {t['def']:#x})" for i, t in enumerate(types)))
+        return
+    if arg == "random":                            # trap: um tipo qualquer DESTE nível (sem nomes)
+        if not types:
+            log("[TRAP] spawnenemy random ignored — no enemies seen spawning in this level yet")
+            return
+        import random
+        arg = str(random.randrange(len(types)) + 1)
+    try:
+        n = int(arg)
+        t = types[n - 1]
+        assert n >= 1
+    except (ValueError, IndexError, AssertionError):
+        log(f"[TRAP] invalid type ({arg}) — `spawnenemy` lists the {len(types)} types of this level")
+        return
+    _trap_queue(dbg, ("enemy", t), f"enemy #{n} ({t['cls']})")
+
+def cmd_endlevel(dbg):
+    """DEBUG/testes: acaba o nível atual pelo comando de debug "End Level" do próprio jogo
+    (builds.py end_level) — para amostrar cadeias de níveis sem os jogar. Corre na cave a partir
+    do post de eventos (como os diálogos), por isso só dispara em jogo."""
+    if not dbg.build.get("end_level"):
+        log('[DEBUG] "End Level" unavailable in this build')
+        return
+    if any(i[0] == "endlevel" for i in _REMOTE["queue"]):
+        log("[DEBUG] endlevel already queued")
+        return
+    _REMOTE["queue"].append(("endlevel",))
+    log("[DEBUG] endlevel queued — runs on the next game event")
 
 def cmd_dinheiro(dbg, amount=MONEY_DEFAULT):
     """DEBUG/testes: soma `amount` à carteira (stat 0x60400000) pelo mesmo caminho do
     "Get Rich Quick!" do próprio jogo — só muda o valor e o clamp. Ver docs/COSTUMES.md §5."""
     b = dbg.build
     if not b.get("stat_get"):
-        log("[DINHEIRO] endereços do wallet indisponíveis nesta build")
+        log("[MONEY] wallet addresses unavailable in this build")
         return
     vt = dbg.u32(b["wallet_obj"])
     if not vt or not (0x400000 <= vt < 0x10000000):
-        log(f"[DINHEIRO] wallet ainda não inicializado (vtable={_hx(vt)}) — espera pelo menu")
+        log(f"[MONEY] wallet not initialised yet (vtable={_hx(vt)}) — wait for the menu")
         return
     _REMOTE["queue"].append(("money", int(amount)))
-    log(f"[DINHEIRO] +{amount} enfileirado (cap {MONEY_CAP}) — aplicado na próxima consulta "
-        f"da UI pelo caminho de A88700/A88650 em [0x{b['wallet_obj']:x}]")
+    log(f"[MONEY] +{amount} queued (cap {MONEY_CAP}) — applied on the next UI query "
+        f"via A88700/A88650 on [0x{b['wallet_obj']:x}]")
 
 def cmd_estados(dbg):
     ids = set(WORLD_IDS)
@@ -1716,8 +2508,8 @@ def cmd_estados(dbg):
         ids.update(w)                          # mundos + níveis registados
     unlock_items(dbg, snapshot=True, ids=ids)
     livres = [n for n, ids2 in WORLDS.items() if set(ids2) <= UNLOCK_IDS]
-    log("[CMD] bypass ativo em: " + (", ".join(sorted(livres)) or "nenhum")
-        + (f" | fila de chamadas: {len(_REMOTE['queue'])}" if _REMOTE["queue"] else ""))
+    log("[CMD] bypass active on: " + (", ".join(sorted(livres)) or "none")
+        + (f" | call queue: {len(_REMOTE['queue'])}" if _REMOTE["queue"] else ""))
 
 def command_loop(dbg):
     for line in sys.stdin:
@@ -1744,26 +2536,46 @@ def command_loop(dbg):
                     try:
                         amount = int(parts[1], 0)
                     except ValueError:
-                        log(f"[DINHEIRO] valor inválido ({parts[1]}) — ex.: dinheiro 5000 "
-                            f"ou dinheiro (default +{MONEY_DEFAULT})")
+                        log(f"[MONEY] invalid value ({parts[1]}) — e.g.: money 5000 "
+                            f"or money (default +{MONEY_DEFAULT})")
                         continue
                 else:
                     amount = MONEY_DEFAULT
                 cmd_dinheiro(dbg, amount)
+            elif cmd == "progress":
+                cmd_progress(dbg)
+            elif cmd == "endlevel":
+                cmd_endlevel(dbg)
+            elif cmd in ("star", "estrela"):
+                cmd_star(dbg, int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1)
+            elif cmd == "powerup":
+                cmd_powerup(dbg, parts[1].lower() if len(parts) > 1 else None)
+            elif cmd == "spawnpickup":
+                if len(parts) < 2:
+                    log("[TRAP] usage: spawnpickup <defId> [n] — e.g.: spawnpickup 0x48100058")
+                else:
+                    cmd_spawnpickup(dbg, int(parts[1], 0),
+                                    int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 1)
+            elif cmd == "spawnenemy":
+                cmd_spawnenemy(dbg, parts[1] if len(parts) > 1 else None)
+            elif cmd == "trap":          # TESTE: o mesmo que receber Trap_Monsters do Archipelago
+                cmd_trap_monsters(dbg)
+            elif cmd == "die":           # TESTE: o mesmo que receber um DeathLink (não é reenviado)
+                cmd_deathlink_kill(dbg, "console test")
             elif cmd == "ola":
-                cmd_ola(dbg, pause=len(parts) > 1 and parts[1].lower() == "pausa")
-            elif cmd == "aviso":         # TESTE do overlay: aviso [check|item|warn] <texto>
+                cmd_ola(dbg, pause=len(parts) > 1 and parts[1].lower() in ("pause", "pausa"))
+            elif cmd == "aviso":         # TESTE do overlay: aviso [check|item|warn|other|player] <texto>
                 import overlay
                 kind = parts[1].lower() if len(parts) > 2 and parts[1].lower() in overlay.COLORS else "info"
                 text = " ".join(parts[2:] if kind != "info" or (len(parts) > 2 and parts[1].lower() == "info")
-                                else parts[1:]) or "Aviso de teste"
+                                else parts[1:]) or "Test notice"
                 _hud(text, kind)
-                log(f"[AVISO] ({kind}) {text}"
-                    + ("" if _HUD.get("hwnd") else " — janela do jogo ainda não encontrada"))
+                log(f"[NOTICE] ({kind}) {text}"
+                    + ("" if _HUD.get("hwnd") else " — game window not found yet"))
             else:
-                log(f"[CMD] comando desconhecido ({parts[0]}) — {HELP}")
+                log(f"[CMD] unknown command ({parts[0]}) — {HELP}")
         except Exception as e:      # a consola não deve morrer com o jogo
-            log(f"[CMD] erro: {e!r}")
+            log(f"[CMD] error: {e!r}")
 
 def install(dbg):
     _HUD["dbg"] = dbg               # overlay de avisos (só lê dbg.hwnd)
@@ -1771,7 +2583,8 @@ def install(dbg):
     # callbacks only observe: return False so the original code runs
     for addr in (b["event_post"], b["event_send"]):
         dbg.add_bp(addr, lambda d, c: on_event(d, c) or False)
-    dbg.add_bp(b["stat_add"], lambda d, c: on_player_stat(d, c) or False)
+    if TRACK_STATS:
+        dbg.add_bp(b["stat_add"], lambda d, c: on_player_stat(d, c) or False)
     # investigação de desbloqueio de mundos (endereços por build em builds.py)
     for key, cb in (("content_name", on_content_name),
                     ("selection_query", on_selection_query),
@@ -1780,10 +2593,13 @@ def install(dbg):
                     ("scenary_end", on_scenary_end),           # sensor de fim de cenário (checks)
                     ("afford_check", on_afford_check),         # gate de compra: pode-comprar? (loja)
                     ("afford_check_widget", on_afford_check),  #   + widget genérico
+                    ("costume_menu_sel", on_costume_menu),     # menu de fantasias: costume destacado
                     ("purchase_gate", on_purchase_commit),     # gate de compra: antes do débito
                     ("world_purchase_gate", on_world_purchase)):  # gate de compra de MUNDOS
         if b.get(key):
             dbg.add_bp(b[key], lambda d, c, f=cb: f(d, c) or False)
+    if b.get("enemy_spawn"):                       # traps: aprende os tipos de inimigo do nível
+        dbg.add_bp(b["enemy_spawn"], lambda d, c: on_enemy_spawn(d, c) or False)
     for addr in b.get("lock_check_sites", ()):     # leituras diretas do cadeado pela UI
         dbg.add_bp(addr, lambda d, c: on_lock_check(d, c) or False)
     if FORCE_UNLOCK and b.get("unlock_master_byte"):
@@ -1793,14 +2609,18 @@ def install(dbg):
         dbg.log(f"[UNLOCK] master byte {b['unlock_master_byte']:#x} = 1")
     elif not FORCE_UNLOCK:
         restore_unlocks(dbg)   # data/save.json — mundos desbloqueados por comando (p/ Archipelago)
-    log("hooks instalados (eventos + stats)")
+    log("hooks installed (events" + (" + stats)" if TRACK_STATS else "; stats off)"))
 
 if __name__ == "__main__":
     # DU_WINDOWED=0 (runs\fullscreen_*.bat) => nao forcar janela: o jogo usa o modo proprio (fullscreen)
-    windowed = os.environ.get("DU_WINDOWED", "1").lower() not in ("0", "false", "no")
-    d = Debugger(cores=4, windowed=windowed, log=log)
+    # DU_WINDOWED=borderless => "fullscreen" sem bordas (janela do tamanho do ecrã): o overlay funciona
+    mode = os.environ.get("DU_WINDOWED", "1").lower()
+    borderless = mode in ("borderless", "2")
+    windowed = borderless or mode not in ("0", "false", "no")
+    d = Debugger(cores=4, windowed=windowed, log=log, borderless=borderless)
     d.on_game_ready = install
     d.launch()
     threading.Thread(target=command_loop, args=(d,), daemon=True).start()
-    log("[CMD] consola de comandos ativa — escreve 'ajuda' para ver os comandos")
+    threading.Thread(target=_ap_messages_loop, daemon=True, name="ap-messages").start()
+    log("[CMD] command console active — type 'help' to list the commands")
     d.run()

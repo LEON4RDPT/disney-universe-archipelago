@@ -17,16 +17,16 @@ A consola é a mesma dos mundos (`command_loop` em `client/events.py`):
 
 ```
 costumes                          # dump: preço+estado+ENDEREÇO (item+0x10) por par prim/aux
-preco 0x6160001d                  # preço de um costume (tabela da loja); preco 0x62400006 = 2000 (tile)
-desbloquear iago                  # DESBLOQUEIA A COMPRA: o costume fica BLOQUEADO com preço e
+price 0x6160001d                  # preço de um costume (tabela da loja); price 0x62400006 = 2000 (tile)
+unlock iago                       # DESBLOQUEIA A COMPRA: o costume fica BLOQUEADO com preço e
                                   # o jogador paga as moedas na loja (grava em unlocked.costumes)
-bloquear iago                     # volta a bloquear a compra
-dinheiro                          # DEBUG/testes: +10000 de moedas (mesmo efeito do "Get Rich Quick!" do jogo)
-dinheiro 5000                     # DEBUG/testes: +5000 (clamp [0, 999999] igual ao jogo)
-ajuda                             # lista de comandos
+lock iago                         # volta a bloquear a compra
+money                             # DEBUG/testes: +10000 de moedas (mesmo efeito do "Get Rich Quick!" do jogo)
+money 5000                        # DEBUG/testes: +5000 (clamp [0, 999999] igual ao jogo)
+help                              # lista de comandos (os nomes PT antigos — desbloquear, preco, dinheiro… — também funcionam)
 ```
 
-`desbloquear <costume>` **não dá o costume** — liberta a **compra**: o item fica em estado 1
+`unlock <costume>` **não dá o costume** — liberta a **compra**: o item fica em estado 1
 (bloqueado, com preço) e o jogador paga as moedas na loja. A intenção fica em `data/save.json` →
 `unlocked.costumes` (ids em hex) e é re-aplicada no arranque; os mundos (`unlocked.worlds`)
 mantêm o comportamento de dar o mundo. Ids de outras categorias desbloqueiam na sessão mas
@@ -38,7 +38,7 @@ vêm owned de fábrica (decisão do utilizador).
 > `_costume` (`alice_costume`, `aladdin_costume` — `alice`/`aladdin` sozinhos são MUNDOS).
 > Aliases em `COSTUMES` (events.py): `jack_sparrow`, `black_beard`, `quorra` (confirmados pelo
 > jogo); os restantes entram à medida que os ids são mapeados — até lá usa-se o id
-> (`desbloquear 0x6160007a`). Os nomes reais não estão no `.exe` (vêm dos packs `data\*.000`).
+> (`unlock 0x6160007a`). Os nomes reais não estão no `.exe` (vêm dos packs `data\*.000`).
 
 ---
 
@@ -97,7 +97,7 @@ roster abaixo — confirmado: são os **#1 de cada grupo (auto-own) + White Rabb
 > **Ordem FINAL por grupo (dada pelo utilizador, 2026-11-10)** — os "Random" = **especiais**
 > (Special 1/2/3) e a ordem deles é a da lista enviada ✓ (está o #2 = Quorra certo).
 > **Os NOMES podem não estar exactos; o que está certo é a lista** (pertência ao grupo + ordem).
-> Os nomes exactos vão chegando pelos testes `desbloquear` e pelos cartões do ecrã — os nomes
+> Os nomes exactos vão chegando pelos testes `unlock` e pelos cartões do ecrã — os nomes
 > **confirmados pelo jogo** é que valem (Jack Sparrow, Blackbeard, Quorra, Angelica, …).
 
 | Grupo | #1 | #2 | #3 | #4 | #5 (último) |
@@ -127,7 +127,7 @@ Factos/notas:
 - **Lista preço-100 COMPLETA (2026-11-11):** `09, 17, 1e, 26, 28, 31, 70, 78, 8c` — os 8 #1
   mapeados por level-up (Tron `09`, Hal `17`, Jasmine `1e`, Pumbaa `28`, Randall `31`,
   Donald `70`, Mickey `78`, Angelica `8c`) + **White Rabbit `26` por eliminação**
-  (`desbloquear white_rabbit` fica registado como deduzido — vale um level-up/sonda para
+  (`unlock white_rabbit` fica registado como deduzido — vale um level-up/sonda para
   confirmar).
 - **#1 vem ATIVADO automático** (observação com o save antigo) — só #2–#5 a desbloquear.
 - **T-shirts**: hipótese — uma por secção especial (`special1` vermelha, `special2` verde,
@@ -150,8 +150,8 @@ par `(6b=Quorra/S1, 7a=Minnie/S2)` mistura Special 1 com Special 2) — o mapeam
 
 Cada desbloqueio de costume é uma **location check** do Archipelago (decisão 2026-11-10) — ver a
 tabela id→nome no [roster](#roster-completo--fonte-utilizador-2026-11-10) acima; comandos por
-nome funcionam para os **45 ids** (roster completo: `desbloquear quorra`,
-`desbloquear white_rabbit`, …).
+nome funcionam para os **45 ids** (roster completo: `unlock quorra`,
+`unlock white_rabbit`, …).
 
 Pares observados nos logs:
 
@@ -185,9 +185,9 @@ aos de `sub_491DF0`):
 
 | comando | validação esperada |
 |---|---|
-| `preco 0x6160001d` | preço real da tabela da loja (ou `-999` se sem entrada) |
-| `preco 0x62400006` | **2000** (tile do Alice — prova que a replicação está certa) |
-| `preco 0x41400234` | **0** (mundo direto não tem preço; o tile é que tem) |
+| `price 0x6160001d` | preço real da tabela da loja (ou `-999` se sem entrada) |
+| `price 0x62400006` | **2000** (tile do Alice — prova que a replicação está certa) |
+| `price 0x41400234` | **0** (mundo direto não tem preço; o tile é que tem) |
 
 ---
 
@@ -219,9 +219,9 @@ Get Rich Quick! (0x4FC970)  = carteira += 10000, clamp 999999   (A88700 -> +2710
 Get Poor Quick! (0x4FC9A0)  = carteira = 0                       (push 0 -> A88650)
 ```
 
-### Comando nosso: `dinheiro` (SÓ TESTES)
+### Comando nosso: `money` (SÓ TESTES)
 
-`dinheiro [n]` corre na **cave** (mecanismo já existente das chamadas remotas) exatamente a mesma
+`money [n]` corre na **cave** (mecanismo já existente das chamadas remotas) exatamente a mesma
 lógica do `Get Rich Quick!`: GET `A88700` → `add eax, n` → clamp `[0, 999999]` → SET `A88650`,
 guardando o valor **antes** em `cave+0x80` para o log:
 
@@ -258,8 +258,8 @@ em `sub_491CA0` faria o jogador **perder moedas sem ganhar o costume**. → Bloq
 do fluxo: `sub_62E630` (antes do débito) ou na confirmação (`sub_515F00` case 1), com
 **`PURCHASE_IDS` como allow-list** (compra só para os ids com a compra libertada).
 
-Comandos: `desbloquear <costume>` = regista em `PURCHASE_IDS` + garante item em **estado 1**
-(**sem** bypass de Get — a compra exige `Get != 0`); `bloquear` remove. Os **9 preço 100 não
+Comandos: `unlock <costume>` = regista em `PURCHASE_IDS` + garante item em **estado 1**
+(**sem** bypass de Get — a compra exige `Get != 0`); `lock` remove. Os **9 preço 100 não
 precisam** de nada (vêm owned de fábrica — decisão do utilizador).
 
 ### Gate de compra IMPLEMENTADO (2026-11-11) — allow-list `PURCHASE_IDS`
@@ -287,12 +287,12 @@ Por omissão **nada é comprável**: só quem está em `PURCHASE_IDS` (libertado
   que a Rainha Vermelha aparecia à venda).
 - **DECISÃO (2026-11-11): o fim de cenário/mundo NUNCA acrescenta o prémio à buy-list.** A
   progressão pode marcar o costume (`state 1`, card com preço) mas `PURCHASE_IDS` **só** muda por
-  comando (`desbloquear <costume>`) ou por **chamada de fora — o APWorld** (futuro item AP → a
+  comando (`unlock <costume>`) ou por **chamada de fora — o APWorld** (futuro item AP → a
   mesma entrada `cmd_unlock`). Ou seja: personagens chegam ao jogador **só** por item do AP (que
   liberta a compra) ou por compra já libertada — nunca pela conclusão de um cenário.
 - Auto-own (`AUTO_OWN_COSTUMES`, os 9 preço-100) não é bloqueado. Kill-switch:
   `GATE_COSTUME_PURCHASE = False`.
-- **Validação pendente:** comprar fora da lista → `[BLOCK]` e carteira intacta; `desbloquear iago`
+- **Validação pendente:** comprar fora da lista → `[BLOCK]` e carteira intacta; `unlock iago`
   (passa à lista) → compra volta a funcionar.
 
 ---
@@ -316,13 +316,13 @@ Por omissão **nada é comprável**: só quem está em `PURCHASE_IDS` (libertado
 
 | Teste | Resultado |
 |---|---|
-| `dinheiro` (2×, `+10000` e `+5000`) | ✅ `[DINHEIRO] carteira 0 -> 10000` e `10000 -> 15000` — cave GET/SET disparada; 1.ª tentativa ao arranque recusada corretamente (`vtable=0x0`), retry ao menu funcionou |
-| `preco 0x62400006` (tile Alice) | ✅ **2000** — a replicação de `sub_491DF0` está certa |
-| `preco 0x6160001d` (costume) | ✅ **400** — tabela da loja legível |
-| `preco 0x41400234` (mundo direto) | ✅ **0** — só o tile tem preço |
+| `money` (2×, `+10000` e `+5000`) | ✅ `[DINHEIRO] carteira 0 -> 10000` e `10000 -> 15000` — cave GET/SET disparada; 1.ª tentativa ao arranque recusada corretamente (`vtable=0x0`), retry ao menu funcionou |
+| `price 0x62400006` (tile Alice) | ✅ **2000** — a replicação de `sub_491DF0` está certa |
+| `price 0x6160001d` (costume) | ✅ **400** — tabela da loja legível |
+| `price 0x41400234` (mundo direto) | ✅ **0** — só o tile tem preço |
 | `costumes` | ✅ **45 costumes** com preço (mapa da loja completo); tabela uid ainda **0 registos** no arranque (constrói-se com a UI — repetir depois de abrir o ecrã) |
-| `desbloquear 0x61600020` | ✅ enfileirado → `SetContentLockedState(0x61600020, 0)` executado no processo e gravado em `data/save.json` → `unlocked.costumes` |
-| `desbloquear 0x6160000c` / `0x6160008e` / `0x6160006b` | ✅ **2026-11-10 (utilizador, em jogo)**: devolveu **Jack Sparrow** / **Black Beard** / **Quorra** — comandos funcionam e dão os nomes para a tabela (§3) |
+| `unlock 0x61600020` | ✅ enfileirado → `SetContentLockedState(0x61600020, 0)` executado no processo e gravado em `data/save.json` → `unlocked.costumes` |
+| `unlock 0x6160000c` / `0x6160008e` / `0x6160006b` | ✅ **2026-11-10 (utilizador, em jogo)**: devolveu **Jack Sparrow** / **Black Beard** / **Quorra** — comandos funcionam e dão os nomes para a tabela (§3) |
 | cadeado na UI do ecrã de costumes | ⏳ pendente — exige navegar no jogo (manual) |
 
 ### Tabela de preços (45 costumes, extraída em runtime)

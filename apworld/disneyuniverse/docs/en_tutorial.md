@@ -1,12 +1,14 @@
-# Tutorial — Disney Universe (beta)
+# Disney Universe — Setup
 
-1. Gera a seed com o jogador **Disney Universe** e liga o cliente `ap/bridge.py`
-   (pasta do mod) ao servidor Archipelago.
-2. Põe o servidor e o slot em `runs/server.txt` e abre o jogo por um dos launchers de
-   `runs/` (arrancam o mod e a ponte juntos):
-   - **Checks saem sozinhos** (níveis, frascos, cenários, level-ups) para o servidor;
-   - **Itens entram** pelo inbox: mundos desbloqueiam sem gastar moedas, costumes abrem a
-     compra na loja e as moedas entram na carteira (mesmo no menu).
-3. Meta por omissão: receber os 6 mundos (`Goal: all_worlds`).
+1. Install `disneyuniverse.apworld` (double-click it, or copy it to `custom_worlds` in your
+   Archipelago folder) and generate a seed with a **Disney Universe** player (see
+   `ap/yamls/example.yaml` in the mod).
+2. In the mod folder, put the server and your slot name in `runs/server.txt` and start the game
+   with one of the launchers in `runs/`. They start the mod and the Archipelago bridge together:
+   - **checks are sent by themselves** (levels, jars, scenarios, costume level-ups);
+   - **items arrive in game**: worlds unlock, costumes become buyable in the shop, coins go to
+     your wallet, stars/power-ups/traps appear when you are inside a level.
+3. Goal: finish every scenario and level of the 6 worlds a second time (72 checks); with
+   `costumes_in_goal: true`, also every costume level-up (135 checks).
 
-> Beta — sem sequenciamento na lógica; ver `docs/en_Disney Universe.md`.
+See `docs/en_Disney Universe.md` for the items, options and logic.
