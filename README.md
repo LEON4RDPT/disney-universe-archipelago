@@ -60,14 +60,14 @@ entry point and only then attaches.
 
 ## Installation
 
-1. **Requirements:** Windows 10/11, the game (Steam version recommended), and
-   [Python 3.10+](https://www.python.org/downloads/) with *"Add python.exe to PATH"* ticked.
-2. **Dependencies** — in the mod folder:
-   ```bat
-   pip install -r requirements.txt
-   ```
-3. **Archipelago APWorld** — zip the `apworld/disneyuniverse` folder as `disneyuniverse.apworld`
-   (or download it from the Releases page), drop it in your Archipelago `custom_worlds` folder,
+1. **Requirements:** Windows 10/11 and the game (Steam version recommended).
+2. **Mod** — from the [Releases page](../../releases) download `DisneyUniverseAP-<version>.zip` and
+   extract it anywhere. It ships its own Python, so there is nothing else to install.
+   *(Running from a clone of this repository instead: install
+   [Python 3.10+](https://www.python.org/downloads/) with "Add python.exe to PATH" ticked and run
+   `pip install -r requirements.txt` in the mod folder.)*
+3. **Archipelago APWorld** — download `disneyuniverse.apworld` from the same release (or build it
+   with `python tools/build_release.py`), drop it in your Archipelago `custom_worlds` folder,
    make a player YAML (see [`ap/yamls/example.yaml`](ap/yamls/example.yaml)) and generate/host the
    seed as usual (Archipelago 0.6.x).
 4. **Server settings** — copy `runs/server.example.txt` to **`runs/server.txt`** (the launchers do it

@@ -52,3 +52,6 @@ desktop.ini
 
 # stray file created by a Windows redirect to "nul"
 nul*
+
+# Release build output (tools/build_release.py)
+dist/

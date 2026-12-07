@@ -9,6 +9,9 @@ rem  Closing the game also stops the bridge.
 rem ============================================================================
 setlocal EnableDelayedExpansion
 cd /d "%~dp0.."
+rem Python: the bundled one from a release (python\python.exe) if present, else the one on PATH
+set "PY=python"
+if exist "python\python.exe" set "PY=%CD%\python\python.exe"
 
 set "CFG=%~dp0server.txt"
 if not exist "!CFG!" (
@@ -53,16 +56,16 @@ echo Logs:   logs\!DU_LOG_STAMP!\
 
 rem --- Archipelago bridge: background, same console ---
 if defined PASSWORD (
-    start "" /b python ap\bridge.py "!URI!" "!SLOT!" "!PASSWORD!"
+    start "" /b "!PY!" ap\bridge.py "!URI!" "!SLOT!" "!PASSWORD!"
 ) else (
-    start "" /b python ap\bridge.py "!URI!" "!SLOT!"
+    start "" /b "!PY!" ap\bridge.py "!URI!" "!SLOT!"
 )
 
 rem --- mod + game: foreground ---
 set "DU_GAME_DIR=!GAME_DIR!"
 set "DU_WINDOWED=borderless"
 set "DU_CONSOLE="
-python -I client\events.py
+"!PY!" -I client\events.py
 
 call :stop_bridge
 echo.

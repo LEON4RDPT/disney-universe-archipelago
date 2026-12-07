@@ -1,0 +1,53 @@
+# Builds the release files with tools/build_release.py:
+#   - push a tag "v<version>" (must match world_version in apworld/disneyuniverse/archipelago.json)
+#     -> creates a GitHub Release with disneyuniverse.apworld + DisneyUniverseAP-<version>.zip
+#   - "Run workflow" by hand (Actions tab) -> only builds; the files are in the run's artifacts
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: x64
+
+      - name: Build
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            python tools/build_release.py "${GITHUB_REF_NAME}"
+          else
+            python tools/build_release.py
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/*.apworld
+            dist/*.zip
+
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "${GITHUB_REF_NAME}" in v0.*) prerelease="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" dist/*.apworld dist/*.zip \
+            --title "Disney Universe Archipelago ${GITHUB_REF_NAME}" \
+            --generate-notes $prerelease

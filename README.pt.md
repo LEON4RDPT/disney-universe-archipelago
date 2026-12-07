@@ -59,14 +59,14 @@ point original e só então se liga.
 
 ## Instalação
 
-1. **Requisitos:** Windows 10/11, o jogo (de preferência a versão Steam) e
-   [Python 3.10+](https://www.python.org/downloads/) com *"Add python.exe to PATH"* marcado.
-2. **Dependências** — na pasta do mod:
-   ```bat
-   pip install -r requirements.txt
-   ```
-3. **APWorld do Archipelago** — comprime a pasta `apworld/disneyuniverse` como
-   `disneyuniverse.apworld` (ou descarrega-o na página de Releases), põe-no na pasta
+1. **Requisitos:** Windows 10/11 e o jogo (de preferência a versão Steam).
+2. **Mod** — na [página de Releases](../../releases) descarrega `DisneyUniverseAP-<versão>.zip` e
+   extrai-o para qualquer pasta. Já traz o seu próprio Python, não é preciso instalar mais nada.
+   *(A correr a partir de um clone deste repositório: instala o
+   [Python 3.10+](https://www.python.org/downloads/) com "Add python.exe to PATH" marcado e corre
+   `pip install -r requirements.txt` na pasta do mod.)*
+3. **APWorld do Archipelago** — descarrega `disneyuniverse.apworld` do mesmo release (ou gera-o com
+   `python tools/build_release.py`), põe-no na pasta
    `custom_worlds` do Archipelago, cria o YAML do jogador (exemplo em
    [`ap/yamls/example.yaml`](ap/yamls/example.yaml)) e gera/aloja a seed como de costume
    (Archipelago 0.6.x).
