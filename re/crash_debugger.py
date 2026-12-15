@@ -9,7 +9,7 @@ The stack printed at the crash contained the engine's own message
 """
 import ctypes, ctypes.wintypes as w, struct, sys, os, time
 
-GAME_DIR = os.environ.get("DU_GAME_DIR", r"C:\Games\Disney Universe.SteamGG.net\Disney Universe")
+GAME_DIR = os.environ.get("DU_GAME_DIR", r"C:\Program Files (x86)\Steam\steamapps\common\Disney Universe")
 EXE = os.path.join(GAME_DIR, "DisneyUPC.exe")
 OUT = sys.argv[1]
 TIMEOUT = float(sys.argv[2]) if len(sys.argv) > 2 else 90

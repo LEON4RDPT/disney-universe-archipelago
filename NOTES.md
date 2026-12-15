@@ -4,7 +4,7 @@ User-facing docs: [README.md](README.md). Step-by-step story and how to redo it:
 Desbloqueio de mundos (build 2024, validado em runtime): [docs/DESBLOQUEIO_MUNDOS.md](docs/DESBLOQUEIO_MUNDOS.md) — IDs dos mundos, byte mestre `0xD59BAA`, `Get/SetContentLockedState`, comandos da consola (`unlock alice` / `lock alice` / `status`).
 Costumes (`0x616xxxxx`) e carteira: [docs/COSTUMES.md](docs/COSTUMES.md) — categoria `(id & 0x3FF00000) == 0x21600000`, preços `sub_491DF0` (tabela da loja +152/+124), wallet stat `0x60400000` no set `[0xD59B60]` (get `0xA88700` / set `0xA88650`), comandos debug do próprio jogo (`Get Rich Quick!` em `0x4FC970`, registo `0x4FCB50`) e do mod (`costumes` / `price` / `money` / `unlock 0x616…`).
 
-Builds: 2011 SteamGG/RLD `0x4e84aa53` (addresses below) and 2024 Steam `0x65f3acca` (see `client/builds.py`). 32-bit, image base `0x400000`.
+Builds: 2011 retail `0x4e84aa53` (addresses below) and 2024 Steam `0x65f3acca` (see `client/builds.py`). 32-bit, image base `0x400000`.
 
 > **Build de referência: só a 2024 (`0x65f3acca`).** Todo o trabalho neste projeto — análise (LLM/IDA), endereços, patches e testes a correr o jogo — usa a build 2024. Os endereços desta página são da build 2011 e servem apenas como referência histórica; não os usar diretamente.
 Events are now hooked at EXGameEvent post/send (2011: `0x508330`/`0x5083C0`; 2024: `0x747BA0`/`0x747C20`), type id at event `+0x8`:

@@ -27,7 +27,7 @@ Resultado: `Exception code: 0xc0000005` (acesso inválido à memória) em `Fault
 
 Para ver o que está em `0x7257a6`, primeiro olhou-se para as secções do `.exe`:
 ```bat
-python -I re\pe_info.py "C:\Games\Disney Universe.SteamGG.net\Disney Universe\DisneyUPC.exe"
+python -I re\pe_info.py "<pasta do jogo>\DisneyUPC.exe"
 ```
 ```
 b'.text'    0x1000   ...  8.0     <- entropia 8.0 = dados aleatórios = encriptado

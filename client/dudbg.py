@@ -10,7 +10,7 @@ import pefile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from builds import BUILDS
 
-GAME_DIR = os.environ.get("DU_GAME_DIR", r"C:\Games\Disney Universe.SteamGG.net\Disney Universe")
+GAME_DIR = os.environ.get("DU_GAME_DIR", r"C:\Program Files (x86)\Steam\steamapps\common\Disney Universe")
 
 k = ctypes.WinDLL("kernel32", use_last_error=True)
 

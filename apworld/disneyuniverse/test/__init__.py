@@ -1,4 +1,4 @@
-"""Base dos testes da Disney Universe (corre dentro do Archipelago — ver docs/world api.md)."""
+"""Disney Universe test base (runs inside Archipelago — see docs/tests.md)."""
 from test.bases import WorldTestBase
 
 
