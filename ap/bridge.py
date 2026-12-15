@@ -1,7 +1,8 @@
 """Ponte Disney Universe <-> servidor Archipelago (beta).
 
 Corre ALÉM do jogo (e do mod), do repo:
-    python ap\\bridge.py [ws://127.0.0.1:38581] [Slot] [password]
+    python ap\\bridge.py [host:port | ws://host:port | wss://host:port] [Slot] [password]
+    (sem ws:// nem wss://: tenta wss:// primeiro e depois ws://, como o cliente oficial)
 
 Interface por ficheiros (a mesma da beta — o mod não muda):
     data/checks.json + data/collectables.json  ->  LocationChecks (envia checks ao servidor)
@@ -43,6 +44,8 @@ SESSION_FILES = {
     INBOX_PATH: {"version": 1, "entries": []},
     INBOX_DONE_PATH: {"version": 1, "applied": []},
 }
+# save do mod: os desbloqueios (mundos/costumes) sao da sessao; o resto (world_price...) fica
+SAVE_PATH = os.path.join(DATA, "save.json")
 AP_DATA = os.path.join(ROOT, "apworld", "disneyuniverse", "data")
 
 GAME = "Disney Universe"
@@ -171,6 +174,8 @@ def _has_session_data():
     """Ha progresso local (checks, frascos ou itens aplicados) de alguma sessao?"""
     if _load(CHECKS_PATH).get("checks") or _load(INBOX_DONE_PATH).get("applied"):
         return True
+    if any(_load(SAVE_PATH).get("unlocked", {}).values()):   # mundos/costumes desbloqueados
+        return True
     return any(isinstance(v, dict) for v in _load(COLLECT_PATH).values())
 
 
@@ -191,6 +196,11 @@ def archive_session_data(old):
             with open(path, "rb") as src, open(os.path.join(dest, os.path.basename(path)), "wb") as dst:
                 dst.write(src.read())                   # copia primeiro; so depois esvazia
         _write_json(path, empty)
+    save = _load(SAVE_PATH)
+    if save.get("unlocked"):                            # desbloqueios da sala antiga -> arquivo
+        _write_json(os.path.join(dest, "save.json"), save)
+        save["unlocked"] = {}                           # os itens desta sala voltam pelo servidor
+        _write_json(SAVE_PATH, save)
     return dest
 
 
@@ -507,12 +517,38 @@ class Bridge:
             to_game("Archipelago: goal complete!", "item")
 
 
+def uri_candidates(uri):
+    """Endereço -> lista de URIs a tentar. Com esquema (ws:// ou wss://) usa-se tal e qual;
+    sem esquema tenta-se wss:// primeiro (salas do archipelago.gg) e depois ws:// (servidor
+    local), como o cliente oficial do Archipelago."""
+    uri = uri.strip()
+    if "://" in uri:
+        return [uri]
+    return ["wss://" + uri, "ws://" + uri]
+
+
+async def _open_ws(websockets, candidates):
+    """Abre o 1.º URI que aceitar a ligação; se todos falharem sobe o último erro."""
+    last = None
+    for i, target in enumerate(candidates):
+        try:
+            return await websockets.connect(target, max_size=None), target
+        except Exception as e:                        # SSL recusado, handshake, OSError...
+            last = e
+            if i + 1 < len(candidates):
+                log(f"{target} failed ({type(e).__name__}: {e}) — trying {candidates[i + 1]}")
+    raise last
+
+
 async def run(uri, slot, password):
     import websockets
+    candidates = uri_candidates(uri)
     while True:
         try:
-            async with websockets.connect(uri, max_size=None) as ws:
-                log(f"connecting to {uri} ...")
+            ws, target = await _open_ws(websockets, candidates)
+            candidates = [target]                     # esquema que funcionou: usado nas reconexões
+            try:                                      # (o protocolo legacy não tem async with)
+                log(f"connecting to {target} ...")
                 b = Bridge(ws, slot, password)
                 last_poll = 0.0
                 while True:
@@ -529,6 +565,8 @@ async def run(uri, slot, password):
                     if isinstance(data, dict):
                         data = [data]
                     await b.handle(data)
+            finally:
+                await ws.close()
         except (OSError, RuntimeError) as e:
             log(f"connection lost ({e}) — retrying in 5 s", alert=True)
             _game_conn_failed(e)

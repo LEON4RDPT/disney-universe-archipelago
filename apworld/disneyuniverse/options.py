@@ -1,19 +1,19 @@
-"""Opções da Disney Universe (yaml do jogador)."""
+"""Disney Universe player options (YAML)."""
 from dataclasses import dataclass
 
 from Options import DeathLink, PerGameCommonOptions, Range, Toggle
 
 
 class CostumesInGoal(Toggle):
-    """Meta: acabar os 6 mundos — todos os cenários e níveis até ao second try (72 checks
-    `secondTry`). Ligado: a meta exige TAMBÉM os level ups de todos os costumes (135 checks
-    `Check_Costume_*_LevelUp*`)."""
+    """The goal is to finish every scenario and level of the 6 worlds a second time (72 checks).
+    When enabled, the goal also needs every costume level-up (135 more checks)."""
     display_name = "Costumes in Goal"
 
 
 class MonsterTraps(Range):
-    """Quantos itens Trap_Monsters entram na seed (tiram o lugar a estrelas e powerups). Ao
-    receber um, nascem vários inimigos à tua volta — só se estiveres num nível; fora é ignorado."""
+    """How many Monster Traps are in the item pool (they take the place of level-up stars and
+    power-ups). Receiving one spawns a pack of enemies around you, but only while you are inside a
+    level; outside a level it is ignored."""
     display_name = "Monster Traps"
     range_start = 0
     range_end = 150

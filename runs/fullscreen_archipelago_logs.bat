@@ -37,7 +37,7 @@ if not defined IP   ( echo [ERROR] runs\server.txt: "ip" is empty   & goto :fail
 if not defined PORT ( echo [ERROR] runs\server.txt: "port" is empty & goto :fail )
 if not defined SLOT ( echo [ERROR] runs\server.txt: "slot" is empty & goto :fail )
 if not defined GAME_DIR set "GAME_DIR=C:\Program Files (x86)\Steam\steamapps\common\Disney Universe"
-set "URI=ws://!IP!:!PORT!"
+set "URI=!IP!:!PORT!"
 
 chcp 65001 >nul
 title Disney Universe - fullscreen, Archipelago logs (!URI!)

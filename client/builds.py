@@ -7,7 +7,7 @@ docs/COMO_FOI_FEITO.md ("Suportar outra versão do jogo").
 
 BUILDS = {
     0x4E84AA53: {
-        "name": "2011 (SteamGG/RLD)",
+        "name": "2011 (retail)",
         "text": (0x401000, 0xCA5000),
         # EXGameEvent post (queued, `push 0; mov ecx, event; call`) and send (immediate, `mov ecx, event; call`)
         "event_post": 0x508330,
