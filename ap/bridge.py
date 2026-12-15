@@ -44,6 +44,8 @@ SESSION_FILES = {
     INBOX_PATH: {"version": 1, "entries": []},
     INBOX_DONE_PATH: {"version": 1, "applied": []},
 }
+# save do mod: os desbloqueios (mundos/costumes) sao da sessao; o resto (world_price...) fica
+SAVE_PATH = os.path.join(DATA, "save.json")
 AP_DATA = os.path.join(ROOT, "apworld", "disneyuniverse", "data")
 
 GAME = "Disney Universe"
@@ -172,6 +174,8 @@ def _has_session_data():
     """Ha progresso local (checks, frascos ou itens aplicados) de alguma sessao?"""
     if _load(CHECKS_PATH).get("checks") or _load(INBOX_DONE_PATH).get("applied"):
         return True
+    if any(_load(SAVE_PATH).get("unlocked", {}).values()):   # mundos/costumes desbloqueados
+        return True
     return any(isinstance(v, dict) for v in _load(COLLECT_PATH).values())
 
 
@@ -192,6 +196,11 @@ def archive_session_data(old):
             with open(path, "rb") as src, open(os.path.join(dest, os.path.basename(path)), "wb") as dst:
                 dst.write(src.read())                   # copia primeiro; so depois esvazia
         _write_json(path, empty)
+    save = _load(SAVE_PATH)
+    if save.get("unlocked"):                            # desbloqueios da sala antiga -> arquivo
+        _write_json(os.path.join(dest, "save.json"), save)
+        save["unlocked"] = {}                           # os itens desta sala voltam pelo servidor
+        _write_json(SAVE_PATH, save)
     return dest
 
 

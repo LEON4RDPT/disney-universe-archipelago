@@ -14,9 +14,10 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
         no PC (o único ouvinte é um nullsub) — encontrar a pausa do menu (Esc) para avisos sem
         diálogo
   - [ ] escrita do nível de costume ([COSTUMES.md §8](docs/COSTUMES.md), "Falta")
-  - [ ] pares de fim de cenário dos outros mundos (`SCENARIO_END_LEVELS`; hoje ficam em
-        `pending` no `checks.json`) e bases dos colecionáveis ainda sem amostra
-        (`adresso: null` no `collectables.json`)
+  - [x] pares de fim de cenário dos 6 mundos (`SCENARIO_END_LEVELS`, 18/18), cadeias de níveis
+        (`LEVEL_CHAINS`, 18/18) e bases dos frascos (`JAR_BASE_POS`, 18/18) — todos com amostra
+        (2026-12-15: `tools/check_coverage.py` = 422/441 locations já vistas no jogo; as 19 em
+        falta têm todas um check irmão visto, exceto a conclusão de Alice S2 L1)
   - [ ] mais eventos: badges/fatias, que challenge é, em que nível se está
 - [ ] **Traps + filler (spawn no jogo)**
   - [ ] filler hoje = só moedas (`Coins_100…2500`, `Coins_Random`, `Coins_Jackpot`) e `Nada`
@@ -30,6 +31,8 @@ Visão geral do trabalho por fazer. Detalhe técnico do desbloqueio de mundos em
   - [ ] hoje a ponte arquiva o `data/` quando muda a seed/slot (`ensure_session`,
         `data/ap_session.json`), mas o **save do próprio jogo** (`AUTOSAVE_00000000` em
         `Documents\My Games\...`) continua com os desbloqueios/progresso da sessão anterior
+  - [x] o `data/save.json` do mod (mundos/costumes desbloqueados) também é arquivado e limpo
+        ao mudar de sala (2026-12-15); o `world_price` mantém-se
   - [ ] um save do jogo por (seed, slot): ao arrancar, guardar o autosave atual na pasta da
         sessão anterior e repor (ou criar limpo) o da sessão nova — automático, sem `reset_save`
   - [ ] voltar à mesma sala repõe o save dessa sala; validar com 2 seeds alternadas
